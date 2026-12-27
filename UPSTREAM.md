@@ -25,6 +25,9 @@ außer Deutsch und Englisch, Bilder und Screenshots.
 - Gebaut und paketiert wird nur arm64, ohne App
   (`CMakeLists.txt`, `Scripts/build_distribution_packages.sh`,
   `distrib/distribution-install.xml.in`).
+- Findet der Installer keinen Drucker, bricht er ab, statt eine Warteschlange
+  ohne Qualitätsstufen anzulegen und Erfolg zu melden
+  (`distrib/scripts-install/postinstall`, Willkommenstexte).
 - Neu: CI (`.github/workflows/build.yml`, `Scripts/ci_install_test.sh`).
 
 Encoder, Druckeranwendung und Statuswerkzeug sind unverändert. Namen und Pfade

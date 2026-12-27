@@ -5,7 +5,9 @@ Er ist eine verschlankte Fassung von
 [SisterHL2030](https://github.com/RuiNelson/SisterHL2030) von Rui Nelson
 (Herkunft und Änderungen: [UPSTREAM.md](UPSTREAM.md)).
 
-**Stand:** Die CI baut, installiert und druckt ohne echten Drucker. An einem
+**Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac, installiert es,
+druckt über die macOS-Warteschlange in A4 und Letter und in allen drei
+Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder. An einem
 echten HL-2030 ist diese Fassung noch nicht geprüft, siehe
 [Testen](#testen).
 
@@ -16,12 +18,8 @@ echten HL-2030 ist diese Fassung noch nicht geprüft, siehe
 
 ## Herunterladen
 
-1. Auf GitHub unter **Actions** den neuesten erfolgreichen Lauf **build** öffnen.
-2. Unter **Artifacts** `hl2030-arm64-pkg` herunterladen (GitHub-Anmeldung nötig)
-   und entpacken.
-
-GitHub löscht Artifacts nach einiger Zeit. Unter **Actions → build → Run
-workflow** oder mit einem neuen Push entsteht ein neues.
+Unter [Releases](https://github.com/jochenhammes/hl2030arm/releases) die
+drei `.pkg`-Dateien der neuesten Version laden.
 
 ## Installieren
 
@@ -32,15 +30,17 @@ workflow** oder mit einem neuen Push entsteht ein neues.
    > alle PPD-Dateien, deren Name mit `Brother` beginnt, also auch die Treiber
    > **anderer** Brother-Geräte an diesem Mac.
 
-2. Drucker per USB anschließen und **einschalten**. Ohne gefundenen Drucker
-   meldet der Installer einen Fehler.
+2. Drucker per USB anschließen und **einschalten**. Findet der Installer
+   keinen Drucker, bricht er mit einem Fehler ab. Dann einfach mit
+   angeschlossenem Drucker noch einmal ausführen.
 3. `InstallSisterDrivers.pkg` öffnen. Das Paket ist nicht mit einer Apple
    Developer ID signiert, macOS blockiert es deshalb beim ersten Versuch. Dann
    unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch
    öffnen** klicken.
 
-Danach gibt es den Drucker **Brother HL-2030 series**, und er ist als
-Standarddrucker eingestellt.
+Danach gibt es den Drucker **Brother HL-2030 series**. Ob er der
+Standarddrucker ist, stellst du unter Systemeinstellungen → Drucker & Scanner
+ein.
 
 ## Einstellungen
 

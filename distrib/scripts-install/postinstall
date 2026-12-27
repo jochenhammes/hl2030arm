@@ -138,6 +138,14 @@ set +e
   rm -f /etc/cups/ppd/localhost.ppd /etc/cups/ppd/HL_2030.ppd
   launchctl kickstart -k system/org.cups.cupsd 2>/dev/null || true
 
+  # Modified for hl2030arm, 2026-12-27. Without a printer there is nothing to
+  # read the queue's options from: the queue would have no quality settings,
+  # print into nothing, and the installer would still report success.
+  if [[ "$registered" -ne 1 ]]; then
+    echo "NOT FINISHED: no HL-2030 found. Connect it with USB, switch it on and run this installer again." >&2
+    exit 1
+  fi
+
   echo "Creating the CUPS queue…"
   "$DEST/.create-queue.sh" "$QUEUE"
   link_icon

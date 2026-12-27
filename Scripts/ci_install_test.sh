@@ -26,7 +26,9 @@ cd "$ROOT"
 SINK=""
 finish() {
   local rc=$? f
-  [[ -n "$SINK" ]] && kill "$SINK" 2>/dev/null
+  # The sink has usually exited by itself; under set -e a bare kill would
+  # then turn a passing run into a failure.
+  if [[ -n "$SINK" ]]; then kill "$SINK" 2>/dev/null || true; fi
   if [[ "$rc" -ne 0 ]]; then
     for f in /tmp/sisterhl2030-install.log /Library/Logs/SisterHL2030.log \
              /var/log/cups/error_log; do
@@ -46,16 +48,16 @@ wait_port() {
 }
 
 echo "== first install, no printer connected"
-# The postinstall cannot create a queue without a printer, so this may fail.
+# Without a printer the installer must say so and leave no dead queue behind.
 # The payload is in place either way.
 if sudo installer -pkg distrib/InstallSisterDrivers.pkg -target /; then
-  annotate notice "install without printer" "succeeded"
-else
-  annotate notice "install without printer" "reports failure"
+  fail "the installer reports success without a printer"
 fi
-annotate notice "first install log" "$(cat /tmp/sisterhl2030-install.log)
---- lpstat -v
-$(lpstat -v 2>&1 || true)"
+grep -q 'no HL-2030 found' /tmp/sisterhl2030-install.log ||
+  fail "the install log does not say why: $(cat /tmp/sisterhl2030-install.log)"
+if lpstat -v "$QUEUE" 2>/dev/null; then
+  fail "a print queue was created without a printer"
+fi
 [[ -x "$APP" ]] || fail "the package did not install $APP"
 for bin in "$APP" "$DEST/sister-status"; do
   [[ "$(lipo -archs "$bin")" == arm64 ]] || fail "$bin is not arm64 only"
