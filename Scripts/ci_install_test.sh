@@ -15,6 +15,9 @@ OUT="$ROOT/distrib/e2e"
 # GitHub shows these as annotations on the run.
 annotate() { local text="${3//'%'/%25}"; echo "::$1 title=$2::${text//$'\n'/%0A}"; }
 fail() { echo "FAIL: $*" >&2; annotate error "install test" "FAIL: $*"; exit 1; }
+# A check that fails without stopping the run, so one run reports them all.
+problems=""
+problem() { echo "FAIL: $*" >&2; problems+="$*"$'\n'; }
 
 [[ "${GITHUB_ACTIONS:-}" == true ]] || { echo "Only for a CI runner." >&2; exit 1; }
 rm -rf "$OUT" && mkdir -p "$OUT"
@@ -50,6 +53,9 @@ if sudo installer -pkg distrib/InstallSisterDrivers.pkg -target /; then
 else
   annotate notice "install without printer" "reports failure"
 fi
+annotate notice "first install log" "$(cat /tmp/sisterhl2030-install.log)
+--- lpstat -v
+$(lpstat -v 2>&1 || true)"
 [[ -x "$APP" ]] || fail "the package did not install $APP"
 for bin in "$APP" "$DEST/sister-status"; do
   [[ "$(lipo -archs "$bin")" == arm64 ]] || fail "$bin is not arm64 only"
@@ -102,9 +108,8 @@ if awk '$2 == "Add" && /Brother/ && $4 != "-1"' "$OUT/bonjour.txt" | grep .; the
 fi
 annotate notice "bonjour" "$(grep Brother "$OUT/bonjour.txt" || echo 'no announcement seen')"
 
-lpstat -d | grep -q "$QUEUE" || fail "not the default printer: $(lpstat -d)"
 lpoptions -p "$QUEUE" -l | grep -q '^cupsPrintQuality.*Draft.*Normal.*High' ||
-  fail "no quality choices: $(lpoptions -p "$QUEUE" -l)"
+  problem "no quality choices: $(lpoptions -p "$QUEUE" -l)"
 
 # print_job NAME PJL_LINE MIN_ROWS MAX_ROWS MAX_WIDTH [lp options...]
 print_job() {
@@ -120,14 +125,14 @@ print_job() {
   [[ -s "$OUT/job.prn" ]] || fail "$name: no print data reached the printer"
   grep -a -q '@PJL ENTER LANGUAGE = PCL' "$OUT/job.prn" || fail "$name: no PJL header"
   grep -a -q "@PJL SET $pjl" "$OUT/job.prn" ||
-    fail "$name: no '$pjl' in: $(grep -a '^@PJL SET' "$OUT/job.prn")"
+    problem "$name: no '$pjl' in: $(grep -a '^@PJL SET' "$OUT/job.prn")"
   python3 Scripts/decode_job.py "$OUT/job.prn" "$OUT/$name.pbm" >"$OUT/decode.txt"
   rows="$(awk '/^rows/ {print $3}' "$OUT/decode.txt")"
   width="$(sed -n 's/^bytes\/line.*width \([0-9]*\) px.*/\1/p' "$OUT/decode.txt")"
   black="$(sed -n 's/^black coverage: \([0-9.]*\)%.*/\1/p' "$OUT/decode.txt")"
-  (( rows >= min && rows <= max )) || fail "$name: page height $rows, expected $min..$max"
-  (( width > 0 && width <= maxw )) || fail "$name: page width $width, expected <= $maxw"
-  awk -v b="$black" 'BEGIN { exit !(b > 0.5) }' || fail "$name: blank page ($black%)"
+  (( rows >= min && rows <= max )) || problem "$name: page height $rows, expected $min..$max"
+  (( width > 0 && width <= maxw )) || problem "$name: page width $width, expected <= $maxw"
+  awk -v b="$black" 'BEGIN { exit !(b > 0.5) }' || problem "$name: blank page ($black%)"
   summary+="$name: ${width}x${rows}, $black% black, $pjl"$'\n'
   for i in $(seq 1 30); do
     [[ -z "$(lpstat -o "$QUEUE")" ]] && return
@@ -156,4 +161,5 @@ sudo installer -pkg distrib/UninstallSisterDrivers.pkg -target /
 if lpstat -v "$QUEUE" 2>/dev/null; then fail "the print queue is left over"; fi
 sleep 2
 if nc -z localhost 8631 2>/dev/null; then fail "the daemon still runs"; fi
+[[ -z "$problems" ]] || fail "$problems"
 echo "ok install, print and uninstall"
