@@ -1,0 +1,40 @@
+/build/
+/cmake-build-*/
+/out/
+.DS_Store
+*.o
+*.a
+*.dylib
+compile_commands.json
+.cache/
+.idea/
+.vscode/
+*.user
+CMakeUserPresets.json
+/captures/
+# Brother's own Linux driver packages, kept locally only as a protocol
+# reference. They are Brother's copyrighted/proprietary material, so they
+# are never committed here.
+/LinuxDrivers/
+# distrib/ is the local packaging build: root-install/ (the payload tree,
+# copied fresh from build/, launchd/ and docs/ by
+# Scripts/build_distribution_packages.sh), the built .pkg files, and any
+# CSR/cert material are all regenerated or fetched, not source. The pkg
+# pre/postinstall scripts ARE source, so they're tracked.
+distrib/*
+!distrib/scripts-install/
+!distrib/scripts-install/**
+!distrib/scripts-uninstall-sister/
+!distrib/scripts-uninstall-sister/**
+!distrib/scripts-uninstall-brother/
+!distrib/scripts-uninstall-brother/**
+!distrib/resources-install/
+!distrib/resources-install/**
+!distrib/distribution-install.xml.in
+/Scripts/__pycache__
+# Personal Apple signing data for Scripts/build_distribution_packages.sh.
+# The .example template is tracked; the real file never is.
+/Scripts/signing.local.sh
+# The PNG export of docs/social-preview.svg, which GitHub's social preview
+# takes by upload. The SVG is the source and is tracked.
+/docs/social-preview.png
