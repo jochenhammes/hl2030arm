@@ -1,3 +1,5 @@
+# Modified for hl2030arm, 2026-12-27: the preview tool and the classic CUPS filter
+# were removed.
 cmake_minimum_required(VERSION 3.20)
 # Set this before project() so compiler checks and every target use it.
 if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -89,20 +91,6 @@ add_executable(sister-rawtobr src/tools/rawtobr.cpp)
 target_link_libraries(sister-rawtobr PRIVATE sisterhl2030_encoder)
 sister_compile_small(sister-rawtobr)
 sister_strip(sister-rawtobr)
-
-add_executable(sister-preview src/tools/preview_halftone.cpp)
-target_link_libraries(sister-preview PRIVATE sisterhl2030_encoder)
-sister_compile_small(sister-preview)
-sister_strip(sister-preview)
-
-add_executable(rastertosisterhl2030 src/cups/rastertosisterhl2030.cpp)
-target_include_directories(rastertosisterhl2030 PRIVATE src)
-target_link_libraries(rastertosisterhl2030 PRIVATE sisterhl2030_encoder cups cupsimage)
-target_compile_options(rastertosisterhl2030 PRIVATE
-  $<$<OR:$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>,$<CXX_COMPILER_ID:GNU>>:-Wall;-Wextra;-Wpedantic>
-)
-sister_compile_small(rastertosisterhl2030)
-sister_strip(rastertosisterhl2030)
 
 add_library(sisterhl2030_status src/status/pjl.cc)
 target_include_directories(sisterhl2030_status PUBLIC src)
@@ -283,9 +271,8 @@ if(SISTER_WITH_PAPPL)
     if(NOT _sister_lipo EQUAL 0 OR NOT _sister_lib_archs MATCHES "(^| )${PAPPL_ARCH}( |$)")
       message(FATAL_ERROR
         "${SISTER_STATIC_${_tag}} is built for '${_sister_lib_archs}', not "
-        "${PAPPL_ARCH}. For x86_64 on an Apple Silicon Mac, run "
-        "Scripts/build_x86_64_deps.sh and configure with "
-        "PKG_CONFIG_PATH=<its prefix>/lib/pkgconfig.")
+        "${PAPPL_ARCH}. Run Scripts/build_static_deps.sh ${PAPPL_ARCH} and "
+        "configure with PKG_CONFIG_PATH=<its prefix>/lib/pkgconfig.")
     endif()
     list(APPEND SISTER_STATIC_ARCHIVES "${SISTER_STATIC_${_tag}}")
     string(REPLACE "." "\\." _pat "${_lib}")
@@ -365,8 +352,6 @@ endif()
 # the installer deletes any Sister PPD left by earlier versions. Advertised
 # attributes live in driver_cb() in src/pappl/sister_app.cpp.
 # What an install consists of: the printer application and the status CLI.
-# rastertosisterhl2030 is deliberately not installed -- the classic CUPS filter
-# path is retired, and the binary is kept only as an encoder reference.
 set(SISTER_INSTALL_DIR "/Library/Printers/SisterHL2030")
 if(APPLE)
   install(TARGETS sister-status RUNTIME DESTINATION ${SISTER_INSTALL_DIR})
