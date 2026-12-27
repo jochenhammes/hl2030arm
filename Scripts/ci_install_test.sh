@@ -45,15 +45,26 @@ wait_port() {
 echo "== first install, no printer connected"
 # The postinstall cannot create a queue without a printer, so this may fail.
 # The payload is in place either way.
-sudo installer -pkg distrib/InstallSisterDrivers.pkg -target / || true
+if sudo installer -pkg distrib/InstallSisterDrivers.pkg -target /; then
+  annotate notice "install without printer" "succeeded"
+else
+  annotate notice "install without printer" "reports failure"
+fi
 [[ -x "$APP" ]] || fail "the package did not install $APP"
 for bin in "$APP" "$DEST/sister-status"; do
   [[ "$(lipo -archs "$bin")" == arm64 ]] || fail "$bin is not arm64 only"
 done
 
 echo "== stand-in printer on a socket"
-python3 Scripts/_socket_sink.py "$SINK_PORT" "$OUT/job.prn" >"$OUT/sink.log" 2>&1 &
-SINK=$!
+# The sink answers status queries and exits after one print job.
+start_sink() {
+  [[ -n "$SINK" ]] && kill "$SINK" 2>/dev/null || true
+  rm -f "$OUT/job.prn"
+  python3 Scripts/_socket_sink.py "$SINK_PORT" "$OUT/job.prn" >>"$OUT/sink.log" 2>&1 &
+  SINK=$!
+  sleep 1
+}
+start_sink
 wait_port 8631
 sudo "$APP" add -u ipp://localhost:8631/ -d "$PRINTER" -m sister-hl2030 \
   -v "socket://127.0.0.1:$SINK_PORT"
@@ -91,23 +102,53 @@ if awk '$2 == "Add" && /Brother/ && $4 != "-1"' "$OUT/bonjour.txt" | grep .; the
 fi
 annotate notice "bonjour" "$(grep Brother "$OUT/bonjour.txt" || echo 'no announcement seen')"
 
-echo "== print through CUPS"
-lp -d "$QUEUE" test_fixtures/flag.png
-for _ in $(seq 1 90); do
-  [[ -s "$OUT/job.prn" ]] && break
-  sleep 1
-done
-[[ -s "$OUT/job.prn" ]] || fail "no print data reached the printer"
-grep -a -q '@PJL ENTER LANGUAGE = PCL' "$OUT/job.prn" || fail "no PJL header"
-python3 Scripts/decode_job.py "$OUT/job.prn" "$OUT/page.pbm" | tee "$OUT/decode.txt"
-rows="$(awk '/^rows/ {print $3}' "$OUT/decode.txt")"
-width="$(sed -n 's/^bytes\/line.*width \([0-9]*\) px.*/\1/p' "$OUT/decode.txt")"
-black="$(sed -n 's/^black coverage: \([0-9.]*\)%.*/\1/p' "$OUT/decode.txt")"
-# 6817 rows is A4, 6400 is Letter; wider than 4800 px overruns the engine.
-[[ "$rows" == 6817 || "$rows" == 6400 ]] || fail "unexpected page height $rows"
-[[ "$width" -gt 0 && "$width" -le 4800 ]] || fail "unexpected page width $width"
-awk -v b="$black" 'BEGIN { exit !(b > 0.5) }' || fail "the page is blank ($black%)"
-annotate notice "decoded page" "$(cat "$OUT/decode.txt")"
+lpstat -d | grep -q "$QUEUE" || fail "not the default printer: $(lpstat -d)"
+lpoptions -p "$QUEUE" -l | grep -q '^cupsPrintQuality.*Draft.*Normal.*High' ||
+  fail "no quality choices: $(lpoptions -p "$QUEUE" -l)"
+
+# print_job NAME PJL_LINE MIN_ROWS MAX_ROWS MAX_WIDTH [lp options...]
+print_job() {
+  local name="$1" pjl="$2" min="$3" max="$4" maxw="$5" rows width black i
+  shift 5
+  echo "== print through CUPS: $name"
+  start_sink
+  lp -d "$QUEUE" "$@" test_fixtures/flag.png
+  for i in $(seq 1 120); do
+    kill -0 "$SINK" 2>/dev/null || break
+    sleep 1
+  done
+  [[ -s "$OUT/job.prn" ]] || fail "$name: no print data reached the printer"
+  grep -a -q '@PJL ENTER LANGUAGE = PCL' "$OUT/job.prn" || fail "$name: no PJL header"
+  grep -a -q "@PJL SET $pjl" "$OUT/job.prn" ||
+    fail "$name: no '$pjl' in: $(grep -a '^@PJL SET' "$OUT/job.prn")"
+  python3 Scripts/decode_job.py "$OUT/job.prn" "$OUT/$name.pbm" >"$OUT/decode.txt"
+  rows="$(awk '/^rows/ {print $3}' "$OUT/decode.txt")"
+  width="$(sed -n 's/^bytes\/line.*width \([0-9]*\) px.*/\1/p' "$OUT/decode.txt")"
+  black="$(sed -n 's/^black coverage: \([0-9.]*\)%.*/\1/p' "$OUT/decode.txt")"
+  (( rows >= min && rows <= max )) || fail "$name: page height $rows, expected $min..$max"
+  (( width > 0 && width <= maxw )) || fail "$name: page width $width, expected <= $maxw"
+  awk -v b="$black" 'BEGIN { exit !(b > 0.5) }' || fail "$name: blank page ($black%)"
+  summary+="$name: ${width}x${rows}, $black% black, $pjl"$'\n'
+  for i in $(seq 1 30); do
+    [[ -z "$(lpstat -o "$QUEUE")" ]] && return
+    sleep 1
+  done
+  fail "$name: the job stays in the queue"
+}
+
+# Heights are the engine's imageable area (A4 6817, Letter 6400 rows at
+# 600 dpi), less a row or two of rounding.
+summary=""
+print_job a4-normal 'RESOLUTION = 600' 6800 6817 4800 -o media=A4
+print_job a4-draft 'RESOLUTION = 300' 3400 3409 2400 -o media=A4 -o cupsPrintQuality=Draft
+print_job a4-fine 'RAS1200MODE = TRUE' 13600 13634 9600 -o media=A4 -o cupsPrintQuality=High
+print_job letter-normal 'PAPER = LETTER' 6384 6400 4800 -o media=Letter
+
+# The daemon must come back with its printer, as after a reboot.
+sudo launchctl kickstart -k system/com.ruinelson.sisterhl2030.printer
+wait_port 8631
+print_job after-restart 'PAPER = A4' 6800 6817 4800 -o media=A4
+annotate notice "printed pages" "$summary"
 
 echo "== uninstall"
 sudo installer -pkg distrib/UninstallSisterDrivers.pkg -target /
