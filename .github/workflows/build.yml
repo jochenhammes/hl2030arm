@@ -1,0 +1,55 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools
+        run: |
+          [ "$(uname -m)" = arm64 ]
+          command -v cmake
+          command -v pkg-config || brew install pkgconf
+
+      - name: Build packages
+        run: bash Scripts/build_distribution_packages.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Tests
+        run: |
+          export PKG_CONFIG_PATH="$PWD/distrib/deps-arm64/lib/pkgconfig"
+          cmake --build distrib/build-arm64 -j4 2>&1 | tee "$RUNNER_TEMP/test.log"
+          ctest --test-dir distrib/build-arm64 --output-on-failure 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+
+      - name: Install, print without hardware, uninstall
+        run: bash Scripts/ci_install_test.sh
+
+      - name: Show the failing log as an annotation
+        if: failure()
+        run: |
+          for f in build.log test.log; do
+            [ -f "$RUNNER_TEMP/$f" ] || continue
+            text="$(tail -c 3500 "$RUNNER_TEMP/$f")"
+            text="${text//'%'/%25}"
+            echo "::error title=$f::${text//$'\n'/%0A}"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hl2030-arm64-pkg
+          if-no-files-found: error
+          path: |
+            distrib/InstallSisterDrivers.pkg
+            distrib/UninstallSisterDrivers.pkg
+            distrib/UninstallBrotherDrivers.pkg

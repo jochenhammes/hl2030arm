@@ -1,0 +1,118 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Install the built packages, print through them without a printer, uninstall.
+# Only for a throwaway CI runner: it installs a root daemon and a print queue.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEST=/Library/Printers/SisterHL2030
+APP="$DEST/sister-printer-app"
+QUEUE=Brother_HL_2030_series
+PRINTER=Brother_HL_2030
+SINK_PORT=9100
+OUT="$ROOT/distrib/e2e"
+
+# GitHub shows these as annotations on the run.
+annotate() { local text="${3//'%'/%25}"; echo "::$1 title=$2::${text//$'\n'/%0A}"; }
+fail() { echo "FAIL: $*" >&2; annotate error "install test" "FAIL: $*"; exit 1; }
+
+[[ "${GITHUB_ACTIONS:-}" == true ]] || { echo "Only for a CI runner." >&2; exit 1; }
+rm -rf "$OUT" && mkdir -p "$OUT"
+cd "$ROOT"
+
+SINK=""
+finish() {
+  local rc=$? f
+  [[ -n "$SINK" ]] && kill "$SINK" 2>/dev/null
+  if [[ "$rc" -ne 0 ]]; then
+    for f in /tmp/sisterhl2030-install.log /Library/Logs/SisterHL2030.log \
+             /var/log/cups/error_log; do
+      annotate error "$f" "$(sudo tail -c 3000 "$f" 2>&1 || true)"
+    done
+  fi
+}
+trap finish EXIT
+
+wait_port() {
+  local i
+  for i in $(seq 1 30); do
+    nc -z localhost "$1" 2>/dev/null && return 0
+    sleep 1
+  done
+  fail "nothing listens on port $1"
+}
+
+echo "== first install, no printer connected"
+# The postinstall cannot create a queue without a printer, so this may fail.
+# The payload is in place either way.
+sudo installer -pkg distrib/InstallSisterDrivers.pkg -target / || true
+[[ -x "$APP" ]] || fail "the package did not install $APP"
+for bin in "$APP" "$DEST/sister-status"; do
+  [[ "$(lipo -archs "$bin")" == arm64 ]] || fail "$bin is not arm64 only"
+done
+
+echo "== stand-in printer on a socket"
+python3 Scripts/_socket_sink.py "$SINK_PORT" "$OUT/job.prn" >"$OUT/sink.log" 2>&1 &
+SINK=$!
+wait_port 8631
+sudo "$APP" add -u ipp://localhost:8631/ -d "$PRINTER" -m sister-hl2030 \
+  -v "socket://127.0.0.1:$SINK_PORT"
+
+echo "== second install, printer present: must succeed"
+sudo installer -pkg distrib/InstallSisterDrivers.pkg -target /
+wait_port 8631
+lpstat -v "$QUEUE" | grep -q 'ipp://localhost:8631/ipp/print' ||
+  fail "the print queue was not created"
+
+echo "== reachable from this Mac only"
+pid="$(pgrep -f "$APP server" | head -n 1)"
+[[ -n "$pid" ]] || fail "the daemon is not running"
+listeners="$(sudo lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN | tail -n +2)"
+echo "$listeners"
+[[ -n "$listeners" ]] || fail "the daemon has no TCP listener"
+if echo "$listeners" | grep -vE 'TCP (127\.0\.0\.1|\[::1\]):[0-9]+ '; then
+  fail "the daemon listens beyond loopback"
+fi
+curl -sf -m 5 -o /dev/null http://localhost:8631/ || fail "no web page on localhost"
+ip="$(ipconfig getifaddr en0 || true)"
+if [[ -n "$ip" ]] && curl -s -m 5 -o /dev/null "http://$ip:8631/"; then
+  fail "reachable over the network address $ip"
+fi
+annotate notice "listeners" "$listeners"
+
+dns-sd -B _ipp._tcp local >"$OUT/bonjour.txt" 2>&1 &
+browse=$!
+sleep 8
+kill "$browse" 2>/dev/null || true
+cat "$OUT/bonjour.txt"
+# Column 4 is the interface index; -1 is mDNSResponder's "local only".
+if awk '$2 == "Add" && /Brother/ && $4 != "-1"' "$OUT/bonjour.txt" | grep .; then
+  fail "the printer is announced on a network interface"
+fi
+annotate notice "bonjour" "$(grep Brother "$OUT/bonjour.txt" || echo 'no announcement seen')"
+
+echo "== print through CUPS"
+lp -d "$QUEUE" test_fixtures/flag.png
+for _ in $(seq 1 90); do
+  [[ -s "$OUT/job.prn" ]] && break
+  sleep 1
+done
+[[ -s "$OUT/job.prn" ]] || fail "no print data reached the printer"
+grep -a -q '@PJL ENTER LANGUAGE = PCL' "$OUT/job.prn" || fail "no PJL header"
+python3 Scripts/decode_job.py "$OUT/job.prn" "$OUT/page.pbm" | tee "$OUT/decode.txt"
+rows="$(awk '/^rows/ {print $3}' "$OUT/decode.txt")"
+width="$(sed -n 's/^bytes\/line.*width \([0-9]*\) px.*/\1/p' "$OUT/decode.txt")"
+black="$(sed -n 's/^black coverage: \([0-9.]*\)%.*/\1/p' "$OUT/decode.txt")"
+# 6817 rows is A4, 6400 is Letter; wider than 4800 px overruns the engine.
+[[ "$rows" == 6817 || "$rows" == 6400 ]] || fail "unexpected page height $rows"
+[[ "$width" -gt 0 && "$width" -le 4800 ]] || fail "unexpected page width $width"
+awk -v b="$black" 'BEGIN { exit !(b > 0.5) }' || fail "the page is blank ($black%)"
+annotate notice "decoded page" "$(cat "$OUT/decode.txt")"
+
+echo "== uninstall"
+sudo installer -pkg distrib/UninstallSisterDrivers.pkg -target /
+[[ ! -e "$DEST" ]] || fail "$DEST is left over"
+if lpstat -v "$QUEUE" 2>/dev/null; then fail "the print queue is left over"; fi
+sleep 2
+if nc -z localhost 8631 2>/dev/null; then fail "the daemon still runs"; fi
+echo "ok install, print and uninstall"
