@@ -239,8 +239,7 @@ void pack_1bit_row(const cups_page_header2_t& h, const unsigned char* src,
   dst.assign(out_bpl, 0);
   const unsigned n = std::min(h.cupsBytesPerLine, out_bpl);
   std::memcpy(dst.data(), src, n);
-  // The same three white-is-one spaces the PAPPL app inverts in
-  // `line_to_toner`; the two paths have to agree on what a set bit means.
+  // In these three spaces a set bit is white, in the printer's data it is toner.
   if (h.cupsColorSpace == CUPS_CSPACE_W || h.cupsColorSpace == CUPS_CSPACE_SW ||
       h.cupsColorSpace == CUPS_CSPACE_WHITE) {
     for (unsigned i = 0; i < n; ++i) {
@@ -468,9 +467,6 @@ int main(int argc, char* argv[]) {
 
     const bool already_1bit =
         header.cupsBitsPerPixel == 1 && header.cupsNumColors <= 1;
-    // Same device grid and same darkness model as the PAPPL app: this filter
-    // is the reference path for comparing encoder output, so it has to make
-    // the same bits.
     const sisterhl2030::DeviceGrid grid =
         sisterhl2030::device_grid(params.resolution);
     const int raster_dpi = pjl_resolution(header);
@@ -542,7 +538,7 @@ int main(int argc, char* argv[]) {
       {
         // The crop wants hundredths of a millimetre and the header carries
         // points. cupsPageSize is the precise one -- A4 is 595.276 pt, which
-        // is the 21000 the PAPPL app passes, while rounding PageSize's whole
+        // is exactly 21000, while rounding PageSize's whole
         // 595 pt would crop two pixels away from it.
         const double pt_w = header.cupsPageSize[0] != 0.0f
                                 ? static_cast<double>(header.cupsPageSize[0])

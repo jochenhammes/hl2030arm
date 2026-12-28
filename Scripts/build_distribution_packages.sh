@@ -1,14 +1,14 @@
 #!/bin/bash
-# Modified for hl2030arm, 2026-12-27: arm64 only, without the settings app.
+# Modified for hl2030arm, 2026-12-28: arm64 only; a CUPS filter and a PPD instead
+# of the printer application.
 #
 # Build the three .pkg installers in distrib/:
 #   InstallSisterDrivers.pkg    - the arm64 driver
 #   UninstallSisterDrivers.pkg  - removes it
 #   UninstallBrotherDrivers.pkg - removes the official Intel Brother package
 #
-# Every binary is built in distrib/build-arm64 against static OpenSSL, libpng
-# and libusb from Scripts/build_static_deps.sh, so nothing on the user's Mac
-# has to provide them.
+# The binaries are built in distrib/build-arm64 with the Xcode Command Line
+# Tools alone, against the CUPS that macOS ships.
 #
 # Signed with a Developer ID when signing identities are configured through
 # SISTER_INSTALLER_IDENTITY and SISTER_APP_IDENTITY (or Scripts/signing.local.sh,
@@ -151,12 +151,7 @@ notarize_and_staple() {
   xcrun stapler staple "$pkg"
 }
 
-# Nothing in the payload may load a library from outside the OS. PAPPL needs
-# OpenSSL, libpng and libusb, and its pkg-config line points at whatever
-# package manager built them: linked as dylibs they become absolute
-# LC_LOAD_DYLIB paths into a Homebrew tree the user does not have, with no
-# rpath and no fallback, and the daemon then cannot start at all. CMakeLists.txt
-# links the static archives instead -- this is the check that it really did.
+# Nothing in the payload may load a library from outside the OS.
 assert_system_only() {
   local bin="$1" strays
   strays="$(otool -L "$bin" | tail -n +2 |
@@ -164,134 +159,75 @@ assert_system_only() {
   if [ -n "$strays" ]; then
     echo "$(basename "$bin") links libraries the user's Mac will not have:" >&2
     echo "$strays" >&2
-    echo "The package would install a daemon that cannot launch. Aborting." >&2
     exit 1
   fi
 }
 
-if ! command -v cmake >/dev/null 2>&1; then
-  echo "cmake not found. Install Xcode Command Line Tools and cmake first." >&2
-  exit 1
-fi
-
-MIN="${SISTER_MACOS_MIN:-11.0}"
-ARCHS="arm64"
 if [ "$(uname -m)" != arm64 ]; then
   echo "This driver is built on an Apple Silicon Mac only." >&2
   exit 1
 fi
 
-# Build the dependencies from source: Homebrew archives can use
-# APIs newer than the macOS version we promise to users.
-arch_run() {
-  local a="$1"; shift
-  MACOSX_DEPLOYMENT_TARGET="$MIN" \
-    PKG_CONFIG_PATH="$DISTRIB/deps-$a/lib/pkgconfig" "$@"
+MIN="${SISTER_MACOS_MIN:-11.0}"
+BUILD="$DISTRIB/build-arm64"
+mkdir -p "$BUILD/generated"
+
+sha="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+[ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] || sha="$sha-dirty"
+cat > "$BUILD/generated/version.h" <<VERSION_H
+#define SISTER_VERSION "$VERSION"
+#define SISTER_VERSION_FULL "$VERSION+$sha"
+VERSION_H
+
+# compile OUTPUT SOURCE... [linker flags]
+compile() {
+  local out="$1"; shift
+  xcrun clang++ -std=c++17 -Os -arch arm64 -mmacosx-version-min="$MIN" \
+    -fno-exceptions -fno-rtti -Wall -Wextra -Werror=unguarded-availability-new \
+    -I"$ROOT/src" -I"$BUILD/generated" "$@" -o "$out" -Wl,-dead_strip -Wl,-x
+  assert_system_only "$out"
 }
 
-for a in $ARCHS; do
-  SISTER_MACOS_MIN="$MIN" /bin/bash "$SCRIPT_DIR/build_static_deps.sh" "$a" >/dev/null
-done
-
-# Configure + build one target for one architecture in its own tree.
-# $1 arch, $2 target, then any extra -D flags. --clean-first on every build:
-# the trees are reused across runs, and a release must not ship an object
-# file left over from some earlier configuration.
-build_arch() {
-  local a="$1" target="$2"; shift 2
-  arch_run "$a" cmake -S "$ROOT" -B "$DISTRIB/build-$a" \
-    -DCMAKE_BUILD_TYPE=Release -DSISTER_WITH_PAPPL=ON \
-    -DCMAKE_OSX_ARCHITECTURES="$a" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN" "$@"
-  arch_run "$a" cmake --build "$DISTRIB/build-$a" --target "$target" \
-    --clean-first -j
-}
-
-# Joins the per-architecture builds of one binary into a single universal
-# file at $2. $1 is the binary's name in each tree. Each thin binary is
-# checked first: otool -L on a fat file prints a header line per slice that
-# assert_system_only would mistake for a stray library.
-lipo_arches() {
-  local name="$1" out="$2" a inputs=()
-  for a in $ARCHS; do
-    assert_system_only "$DISTRIB/build-$a/$name"
-    local minos
-    minos="$(xcrun vtool -show-build "$DISTRIB/build-$a/$name" | awk '/minos/{print $2}')"
-    if [ "$minos" != "$MIN" ]; then
-      echo "$name ($a) requires macOS $minos, expected $MIN. Aborting." >&2
-      exit 1
-    fi
-    inputs+=("$DISTRIB/build-$a/$name")
-  done
-  lipo -create "${inputs[@]}" -output "$out"
-  echo "$name: $(lipo -archs "$out")"
-}
-
-# One target per build_arch call, and each one's output is lipo'd before the
-# next call: --clean-first wipes the whole tree, so the second build would
-# delete the first one's binary.
-echo "Building sister-status ($VERSION; $ARCHS)…"
-cd "$ROOT"
-for a in $ARCHS; do
-  build_arch "$a" sister-status
-done
-
-echo "Rebuilding the install payload from distrib/build-<arch>/, launchd/ and docs/…"
 PAYLOAD="$DISTRIB/root-install/Library/Printers/SisterHL2030"
-LAUNCHD_DEST="$DISTRIB/root-install/Library/LaunchDaemons"
-mkdir -p "$PAYLOAD" "$LAUNCHD_DEST"
+PPD_DEST="$DISTRIB/root-install/Library/Printers/PPDs/Contents/Resources"
+rm -rf "$DISTRIB/root-install"
+mkdir -p "$PAYLOAD" "$PPD_DEST"
 
-lipo_arches sister-status "$PAYLOAD/sister-status"
-cp "$ROOT/Scripts/_privileged-create-queue.sh" "$PAYLOAD/.create-queue.sh"
-chmod 755 "$PAYLOAD/sister-status" "$PAYLOAD/.create-queue.sh"
+echo "Building rastertosisterhl2030 and sister-status ($VERSION; arm64)…"
+compile "$PAYLOAD/rastertosisterhl2030" \
+  "$ROOT/src/cups/rastertosisterhl2030.cpp" \
+  "$ROOT"/src/encoder/*.cc "$ROOT/src/status/pjl.cc" -lcups -lcupsimage
+compile "$PAYLOAD/sister-status" \
+  "$ROOT/src/tools/sister_status.cpp" "$ROOT/src/status/usb_printer.cc" \
+  "$ROOT/src/status/pjl.cc" -framework IOKit -framework CoreFoundation
+
+cp "$ROOT/ppd/brother-hl2030.ppd" "$PPD_DEST/brother-hl2030-hl2030arm.ppd"
+chmod 755 "$PAYLOAD/rastertosisterhl2030" "$PAYLOAD/sister-status"
+chmod 644 "$PPD_DEST/brother-hl2030-hl2030arm.ppd"
 
 if [ "$SIGNED" = 1 ]; then
-  echo "Signing sister-status for notarization…"
+  echo "Signing the binaries for notarization…"
 else
-  echo "Ad-hoc signing sister-status (unsigned build)…"
+  echo "Ad-hoc signing the binaries (unsigned build)…"
 fi
+sign_binary "$PAYLOAD/rastertosisterhl2030"
 sign_binary "$PAYLOAD/sister-status"
 
-cp "$ROOT/launchd/com.ruinelson.sisterhl2030.printer.plist" \
-   "$LAUNCHD_DEST/com.ruinelson.sisterhl2030.printer.plist"
-chmod 644 "$LAUNCHD_DEST/com.ruinelson.sisterhl2030.printer.plist"
-
-# icon.png (IPP) and .sister.icns (CUPS, linked into a PPD by postinstall)
-# regenerated the same way Scripts/_privileged-icon.sh does, from the one
-# tracked source image.
-sips -z 512 512 -s format png "$ROOT/docs/sister.png" --out "$PAYLOAD/icon.png" >/dev/null
+# The queue's icon, which the PPD names, from the one tracked source image.
 icon_tmp="$(mktemp -d)"
 trap 'rm -rf "$icon_tmp"' EXIT
 iconset="$icon_tmp/sister.iconset"
 mkdir -p "$iconset"
-sips -z 16 16 "$ROOT/docs/sister.png" --out "$iconset/icon_16x16.png" >/dev/null
-sips -z 32 32 "$ROOT/docs/sister.png" --out "$iconset/icon_16x16@2x.png" >/dev/null
-sips -z 32 32 "$ROOT/docs/sister.png" --out "$iconset/icon_32x32.png" >/dev/null
-sips -z 64 64 "$ROOT/docs/sister.png" --out "$iconset/icon_32x32@2x.png" >/dev/null
-sips -z 128 128 "$ROOT/docs/sister.png" --out "$iconset/icon_128x128.png" >/dev/null
-sips -z 256 256 "$ROOT/docs/sister.png" --out "$iconset/icon_128x128@2x.png" >/dev/null
-sips -z 256 256 "$ROOT/docs/sister.png" --out "$iconset/icon_256x256.png" >/dev/null
-sips -z 512 512 "$ROOT/docs/sister.png" --out "$iconset/icon_256x256@2x.png" >/dev/null
-sips -z 512 512 "$ROOT/docs/sister.png" --out "$iconset/icon_512x512.png" >/dev/null
-sips -z 1024 1024 "$ROOT/docs/sister.png" --out "$iconset/icon_512x512@2x.png" >/dev/null
-iconutil -c icns -o "$icon_tmp/sister.icns" "$iconset"
-cp "$icon_tmp/sister.icns" "$PAYLOAD/.sister.icns"
-chmod 644 "$PAYLOAD/icon.png" "$PAYLOAD/.sister.icns"
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" "$ROOT/docs/sister.png" \
+    --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z "$((size * 2))" "$((size * 2))" "$ROOT/docs/sister.png" \
+    --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns -o "$PAYLOAD/.sister.icns" "$iconset"
+chmod 644 "$PAYLOAD/.sister.icns"
 rm -rf "$icon_tmp"
 trap - EXIT
-
-echo "Building sister-printer-app ($VERSION; $ARCHS)…"
-for a in $ARCHS; do
-  build_arch "$a" sister-printer-app
-done
-
-lipo_arches sister-printer-app "$PAYLOAD/sister-printer-app"
-chmod 755 "$PAYLOAD/sister-printer-app"
-if [ "$SIGNED" = 1 ]; then
-  echo "Signing sister-printer-app for notarization…"
-else
-  echo "Ad-hoc signing sister-printer-app (unsigned build)…"
-fi
-sign_binary "$PAYLOAD/sister-printer-app"
 
 echo "Building the install component ($VERSION)…"
 pkgbuild_signed \

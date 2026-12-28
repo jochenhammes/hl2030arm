@@ -1,14 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Install the built packages, print through them without a printer, uninstall.
-# Only for a throwaway CI runner: it installs a root daemon and a print queue.
+# Only for a throwaway CI runner: it installs a driver and a print queue as root.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST=/Library/Printers/SisterHL2030
-APP="$DEST/sister-printer-app"
+FILTER="$DEST/rastertosisterhl2030"
 QUEUE=Brother_HL_2030_series
-PRINTER=Brother_HL_2030
 SINK_PORT=9100
 OUT="$ROOT/distrib/e2e"
 
@@ -30,22 +29,12 @@ finish() {
   # then turn a passing run into a failure.
   if [[ -n "$SINK" ]]; then kill "$SINK" 2>/dev/null || true; fi
   if [[ "$rc" -ne 0 ]]; then
-    for f in /tmp/sisterhl2030-install.log /Library/Logs/SisterHL2030.log \
-             /var/log/cups/error_log; do
+    for f in /tmp/sisterhl2030-install.log /var/log/cups/error_log; do
       annotate error "$f" "$(sudo tail -c 3000 "$f" 2>&1 || true)"
     done
   fi
 }
 trap finish EXIT
-
-wait_port() {
-  local i
-  for i in $(seq 1 30); do
-    nc -z localhost "$1" 2>/dev/null && return 0
-    sleep 1
-  done
-  fail "nothing listens on port $1"
-}
 
 echo "== first install, no printer connected"
 # Without a printer the installer must say so and leave no dead queue behind.
@@ -58,8 +47,8 @@ grep -q 'no HL-2030 found' /tmp/sisterhl2030-install.log ||
 if lpstat -v "$QUEUE" 2>/dev/null; then
   fail "a print queue was created without a printer"
 fi
-[[ -x "$APP" ]] || fail "the package did not install $APP"
-for bin in "$APP" "$DEST/sister-status"; do
+[[ -x "$FILTER" ]] || fail "the package did not install $FILTER"
+for bin in "$FILTER" "$DEST/sister-status"; do
   [[ "$(lipo -archs "$bin")" == arm64 ]] || fail "$bin is not arm64 only"
 done
 
@@ -72,43 +61,20 @@ start_sink() {
   SINK=$!
   sleep 1
 }
-start_sink
-wait_port 8631
-sudo "$APP" add -u ipp://localhost:8631/ -d "$PRINTER" -m sister-hl2030 \
-  -v "socket://127.0.0.1:$SINK_PORT"
+# A queue with an address is what the installer finds on a reinstall.
+sudo lpadmin -p "$QUEUE" -v "socket://127.0.0.1:$SINK_PORT" -E
 
-echo "== second install, printer present: must succeed"
+echo "== second install, printer known: must succeed"
 sudo installer -pkg distrib/InstallSisterDrivers.pkg -target /
-wait_port 8631
-lpstat -v "$QUEUE" | grep -q 'ipp://localhost:8631/ipp/print' ||
-  fail "the print queue was not created"
+lpstat -v "$QUEUE" | grep -q "socket://127.0.0.1:$SINK_PORT" ||
+  fail "the print queue lost its printer"
 
-echo "== reachable from this Mac only"
-pid="$(pgrep -f "$APP server" | head -n 1)"
-[[ -n "$pid" ]] || fail "the daemon is not running"
-listeners="$(sudo lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN | tail -n +2)"
-echo "$listeners"
-[[ -n "$listeners" ]] || fail "the daemon has no TCP listener"
-if echo "$listeners" | grep -vE 'TCP (127\.0\.0\.1|\[::1\]):[0-9]+ '; then
-  fail "the daemon listens beyond loopback"
+echo "== no background service"
+if pgrep -fl "$DEST/"; then fail "a process of the driver is running"; fi
+if ls /Library/LaunchDaemons | grep -i sisterhl2030; then
+  fail "a LaunchDaemon was installed"
 fi
-curl -sf -m 5 -o /dev/null http://localhost:8631/ || fail "no web page on localhost"
-ip="$(ipconfig getifaddr en0 || true)"
-if [[ -n "$ip" ]] && curl -s -m 5 -o /dev/null "http://$ip:8631/"; then
-  fail "reachable over the network address $ip"
-fi
-annotate notice "listeners" "$listeners"
-
-dns-sd -B _ipp._tcp local >"$OUT/bonjour.txt" 2>&1 &
-browse=$!
-sleep 8
-kill "$browse" 2>/dev/null || true
-cat "$OUT/bonjour.txt"
-# Column 4 is the interface index; -1 is mDNSResponder's "local only".
-if awk '$2 == "Add" && /Brother/ && $4 != "-1"' "$OUT/bonjour.txt" | grep .; then
-  fail "the printer is announced on a network interface"
-fi
-annotate notice "bonjour" "$(grep Brother "$OUT/bonjour.txt" || echo 'no announcement seen')"
+if nc -z localhost 8631 2>/dev/null; then fail "something listens on 8631"; fi
 
 lpoptions -p "$QUEUE" -l | grep -q '^cupsPrintQuality.*Draft.*Normal.*High' ||
   problem "no quality choices: $(lpoptions -p "$QUEUE" -l)"
@@ -151,17 +117,22 @@ print_job a4-draft 'RESOLUTION = 300' 3400 3409 2400 -o media=A4 -o cupsPrintQua
 print_job a4-fine 'RAS1200MODE = TRUE' 13600 13634 9600 -o media=A4 -o cupsPrintQuality=High
 print_job letter-normal 'PAPER = LETTER' 6384 6400 4800 -o media=Letter
 
-# The daemon must come back with its printer, as after a reboot.
-sudo launchctl kickstart -k system/com.ruinelson.sisterhl2030.printer
-wait_port 8631
-print_job after-restart 'PAPER = A4' 6800 6817 4800 -o media=A4
+# What System Settings stores has to reach the filter through cupsd, and has
+# to survive installing again.
+sudo lpadmin -p "$QUEUE" -o toner-save-normal=False
+print_job queue-setting 'ECONOMODE = OFF' 6800 6817 4800 -o media=A4
+sudo installer -pkg distrib/InstallSisterDrivers.pkg -target /
+print_job after-reinstall 'ECONOMODE = OFF' 6800 6817 4800 -o media=A4
 annotate notice "printed pages" "$summary"
+
+# The supply levels come over the back channel.
+levels="$(lpoptions -p "$QUEUE" | tr ' ' '\n' | grep '^marker-levels=' || true)"
+[[ -n "$levels" ]] || problem "no supply levels: $(lpoptions -p "$QUEUE")"
+annotate notice "supplies" "$levels"
 
 echo "== uninstall"
 sudo installer -pkg distrib/UninstallSisterDrivers.pkg -target /
 [[ ! -e "$DEST" ]] || fail "$DEST is left over"
 if lpstat -v "$QUEUE" 2>/dev/null; then fail "the print queue is left over"; fi
-sleep 2
-if nc -z localhost 8631 2>/dev/null; then fail "the daemon still runs"; fi
 [[ -z "$problems" ]] || fail "$problems"
 echo "ok install, print and uninstall"

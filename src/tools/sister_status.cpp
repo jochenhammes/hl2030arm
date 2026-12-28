@@ -1,11 +1,9 @@
 // Copyright (C) 2026 Rui Nelson
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Query HL-2030 toner/drum over USB PJL and publish IPP printer-supply.
-
-#include <fcntl.h>
-#include <sys/wait.h>
-#include <unistd.h>
+// Query HL-2030 toner/drum over USB PJL. For looking at the printer by hand;
+// the filter reports the supply levels to CUPS itself.
+// Modified for hl2030arm, 2026-12-28: the IPP --publish mode is gone.
 
 #include <cstdio>
 #include <cstdlib>
@@ -17,71 +15,6 @@
 #include "version.h"
 
 namespace {
-
-// Dummy document for the --publish IPP job (the job name is .sister-status,
-// so the app prints nothing; the file only has to exist and be readable).
-constexpr const char* kDummyDoc = "/Library/Printers/SisterHL2030/icon.png";
-
-// Submit a no-op Print-Job named .sister-status so CUPS copies marker-levels.
-bool publish_via_ipp_job(std::string* error) {
-  char ipp_path[] = "/tmp/sister-status-jobXXXXXX";
-  const int fd = mkstemp(ipp_path);
-  if (fd < 0) {
-    *error = "mkstemp";
-    return false;
-  }
-  const char* doc = kDummyDoc;
-  if (access(doc, R_OK) != 0) {
-    close(fd);
-    unlink(ipp_path);
-    *error = "missing icon.png for dummy IPP job";
-    return false;
-  }
-  char body[1024];
-  const int n = std::snprintf(body, sizeof(body),
-                              "{\n"
-                              "  VERSION 2.0\n"
-                              "  OPERATION Print-Job\n"
-                              "  GROUP operation-attributes-tag\n"
-                              "  ATTR charset attributes-charset utf-8\n"
-                              "  ATTR naturalLanguage attributes-natural-language en\n"
-                              "  ATTR uri printer-uri $uri\n"
-                              "  ATTR name requesting-user-name sister-status\n"
-                              "  ATTR mimeMediaType document-format image/urf\n"
-                              "  ATTR name job-name .sister-status\n"
-                              "  FILE %s\n"
-                              "}\n",
-                              doc);
-  if (write(fd, body, static_cast<size_t>(n)) != n) {
-    close(fd);
-    unlink(ipp_path);
-    *error = "write ipp test";
-    return false;
-  }
-  close(fd);
-  const pid_t pid = fork();
-  if (pid == 0) {
-    const int nullfd = open("/dev/null", O_RDWR);
-    if (nullfd >= 0) {
-      dup2(nullfd, STDOUT_FILENO);
-      dup2(nullfd, STDERR_FILENO);
-      close(nullfd);
-    }
-    execl("/usr/bin/ipptool", "ipptool", "-t", "ipp://127.0.0.1:8631/ipp/print",
-          ipp_path, static_cast<char*>(nullptr));
-    _exit(127);
-  }
-  int st = 1;
-  if (pid > 0) {
-    waitpid(pid, &st, 0);
-  }
-  unlink(ipp_path);
-  if (pid < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
-    *error = "ipptool Print-Job failed";
-    return false;
-  }
-  return true;
-}
 
 // Escape `s` for use inside a JSON string. DISPLAY is copied verbatim off
 // the wire, so a quote or a backslash in the printer's panel text -- or a
@@ -150,26 +83,19 @@ void print_human(const sisterhl2030::PrinterStatus& st) {
 
 void usage() {
   std::fprintf(stderr,
-               "usage: sister-status [--json|--publish [--loop]]\n"
+               "usage: sister-status [--json]\n"
                "  (no flags)   plain text\n"
-               "  --json       one JSON line\n"
-               "  --publish    no-op IPP job that refreshes printer-supply\n"
-               "  --loop       with --publish, repeat every 180s\n");
+               "  --json       one JSON line\n");
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  enum class Mode { human, json, publish } mode = Mode::human;
-  bool loop = false;
+  enum class Mode { human, json } mode = Mode::human;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--json") {
       mode = Mode::json;
-    } else if (a == "--publish") {
-      mode = Mode::publish;
-    } else if (a == "--loop") {
-      loop = true;
     } else if (a == "--version" || a == "version") {
       std::puts(SISTER_VERSION_FULL);
       return 0;
@@ -180,20 +106,6 @@ int main(int argc, char** argv) {
       usage();
       return 2;
     }
-  }
-
-  if (mode == Mode::publish) {
-    do {
-      std::string err;
-      if (!publish_via_ipp_job(&err)) {
-        std::fprintf(stderr, "sister-status: %s\n", err.c_str());
-      }
-      if (!loop) {
-        break;
-      }
-      sleep(180);
-    } while (true);
-    return 0;
   }
 
   // Empty serial: the first 04f9:0027 on the bus. The retired façade picked
@@ -224,8 +136,6 @@ int main(int argc, char** argv) {
           st.code, json_escape(st.display).c_str(), st.pagecount, st.drumlife,
           sisterhl2030::toner_state_label(st.toner), st.toner_percent,
           st.drum_percent);
-      return 0;
-    case Mode::publish:
       return 0;
   }
   return 0;

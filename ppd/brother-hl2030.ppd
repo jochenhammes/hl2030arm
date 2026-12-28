@@ -6,7 +6,7 @@
 *% ones rastertosisterhl2030 takes; the styles and sizes must match kScreens in
 *% src/encoder/halftone.h (tests/test_filter.py checks it).
 *FormatVersion: "4.3"
-*FileVersion: "2.1"
+*FileVersion: "2.2"
 *LanguageVersion: English
 *LanguageEncoding: ISOLatin1
 *PSVersion: "(3010.000) 0"

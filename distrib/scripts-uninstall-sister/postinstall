@@ -21,37 +21,41 @@ set +e
 
   for label in "$LABEL" "$STATUS_LABEL" "$LEGACY_LABEL"; do
     launchctl bootout "$label" 2>/dev/null
-    launchctl disable "$label" 2>/dev/null
   done
   rm -f /Library/LaunchDaemons/com.ruinelson.sisterhl2030.printer.plist \
         /Library/LaunchDaemons/org.sisterhl2030.status.plist \
         /Library/LaunchDaemons/org.sisterhl2030.printer.plist
-  echo "LaunchDaemons removed."
 
+  # Every queue that uses this driver, or the printer application before it.
+  for ppd in /etc/cups/ppd/*.ppd; do
+    [[ -f "$ppd" ]] && grep -q rastertosisterhl2030 "$ppd" || continue
+    name="$(basename "$ppd" .ppd)"
+    echo "Removing queue $name"
+    lpadmin -x "$name" 2>/dev/null
+  done
   while IFS= read -r line; do
     [[ "$line" == *": "* ]] || continue
     uri="${line#*: }"
     name="${line%%:*}"
     name="${name##* }"
     [[ -n "$name" ]] || continue
-    if [[ "$uri" == *":8631"* || "$uri" == *"HL-2030._ipp"* ]]; then
+    if [[ "$uri" == *"localhost:8631"* || "$uri" == *":8631/"* ]]; then
       echo "Removing queue $name"
       lpadmin -x "$name" 2>/dev/null
     fi
-  done < <(lpstat -v 2>/dev/null)
+  done < <(LC_ALL=C lpstat -v 2>/dev/null)
   lpadmin -x "$QUEUE" 2>/dev/null
 
   rm -rf "$DEST"
   rm -f /private/var/lib/sister-printer-app.state
   # The settings app that InstallSisterDrivers.pkg puts beside the driver.
   rm -rf "/Applications/Sister HL2030.app"
-  rm -f "/Library/Printers/PPDs/Contents/Resources/Sister HL-2030.ppd" \
+  rm -f /Library/Printers/PPDs/Contents/Resources/brother-hl2030-hl2030arm.ppd \
+        "/Library/Printers/PPDs/Contents/Resources/Sister HL-2030.ppd" \
         "/Library/Printers/PPDs/Contents/Resources/Sister HL-2030.gz"
   rm -f /etc/cups/ppd/localhost.ppd /etc/cups/ppd/HL_2030.ppd
-  launchctl kickstart -k system/org.cups.cupsd 2>/dev/null
 
-  echo "Removed $DEST and its printer state."
-  echo "The log at /Library/Logs/SisterHL2030.log was left in place."
+  echo "Removed $DEST and the print queue."
 ) >"$LOG" 2>&1
 status=$?
 chmod 644 "$LOG" 2>/dev/null

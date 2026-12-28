@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture the first raster job, accepting preceding PJL status connections.
+"""Capture the first raster job, answering the PJL status query before it.
 
-Stands in for the printer so a PAPPL job can be captured and looked at
-instead of printed. Used by "Preview PAPPL Render.sh".
+Stands in for the printer so a job can be captured and looked at instead of
+printed. Used by ci_install_test.sh.
 """
 
 import socket
@@ -23,7 +23,9 @@ def main():
     try:
         while True:
             conn, _ = srv.accept()
-            conn.settimeout(10)
+            # The CUPS filter asks for the status and then renders the page on
+            # the same connection, which can take a while.
+            conn.settimeout(120)
             data = bytearray()
             try:
                 while True:

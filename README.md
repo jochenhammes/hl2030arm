@@ -5,11 +5,10 @@ Er ist eine verschlankte Fassung von
 [SisterHL2030](https://github.com/RuiNelson/SisterHL2030) von Rui Nelson
 (Herkunft und Änderungen: [UPSTREAM.md](UPSTREAM.md)).
 
-**Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac (macOS 26), installiert es,
-druckt über die macOS-Warteschlange in A4 und Letter und in allen drei
-Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder. Am echten
-HL-2030 funktioniert der Treiber nach einem ersten Test; ob dort jeder Punkt
-der Liste unter [Testen](#testen) geprüft wurde, ist nicht festgehalten.
+**Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac (macOS 26),
+installiert es, druckt über die macOS-Warteschlange in A4 und Letter und in
+allen drei Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder.
+Die Liste unter [Testen](#testen) ist am echten HL-2030 noch nicht abgehakt.
 
 ## Voraussetzungen
 
@@ -44,22 +43,33 @@ erfolgreichen Lauf **build** öffnen und das Artifact `hl2030-arm64-pkg` laden
 
 Danach gibt es den Drucker **Brother HL-2030 series**. Ob er der
 Standarddrucker ist, stellst du unter Systemeinstellungen → Drucker & Scanner
-ein.
+ein. Ist eine frühere Version installiert, übernimmt der Installer ihre
+Einstellungen und entfernt ihren Hintergrunddienst.
 
 ## Einstellungen
 
-- Im Druckdialog: Qualität **Draft** (300 dpi, Tonersparen), **Normal**
-  (600 dpi, Tonersparen) und **Fine** (1200×600 dpi).
-- Unter <http://localhost:8631/> beim Drucker **Printing Defaults**:
-  Rasterstil für Graustufen und Fotos, Tonersparen je Qualität und die
-  Schwärzung. Die Werte sind in Zehntelprozent: **Ink mid point** (Standard
-  500) macht Grautöne höher dunkler und niedriger heller, **Ink saturation
-  point** (Standard 1000, mehr geht nicht) hellt bei kleineren Werten auch
-  Schwarz auf. Für kräftigeres Schwarz das Tonersparen ausschalten; in Draft
-  und Normal ist es ab Werk an.
+Unter **Systemeinstellungen → Drucker & Scanner → Brother HL-2030 series →
+Optionen & Füllstände → Optionen**. Sie gelten für jeden Auftrag an diesen
+Drucker:
 
-Ein Hintergrunddienst übernimmt das Drucken. Er ist nur auf diesem Mac
-erreichbar, nicht im Netzwerk. AirPrint für andere Geräte gibt es nicht.
+- **Rasterstil** für Graustufen und Fotos und je Stil seine Punktgröße
+- **Toner sparen** getrennt für Entwurf, Normal und Fein (ab Werk für Entwurf
+  und Normal an)
+- **Deckung für Mittelgrau** (Standard 50 %) und **Deckung für Schwarz**
+  (Standard 100 %). Mehr beim Mittelgrau macht Grautöne dunkler. Für
+  kräftigeres Schwarz das Toner sparen ausschalten.
+
+Im Druckdialog: Qualität **Draft** (300 dpi), **Normal** (600 dpi) und **Fine**
+(1200×600 dpi), Papier, Medientyp und Zufuhr.
+
+Es läuft **kein Hintergrunddienst** und es gibt keine Webseite: macOS startet
+den Filter des Treibers nur, während ein Auftrag läuft. Die Füllstände werden
+deshalb nur beim Drucken aktualisiert. AirPrint für andere Geräte gibt es
+nicht.
+
+Der Treiber ist ein klassischer CUPS-Treiber (PPD und Filter). CUPS führt diese
+Art seit Jahren als veraltet; sollte eine spätere macOS-Version sie entfernen,
+funktioniert er dort nicht mehr.
 
 ## Testen
 
@@ -76,7 +86,8 @@ Bitte nach der ersten Installation durchgehen:
 ## Fehlersuche
 
 - Installationsprotokoll: `/tmp/sisterhl2030-install.log`
-- Protokoll des Dienstes: `/Library/Logs/SisterHL2030.log`
+- Protokoll der Aufträge: `/var/log/cups/error_log` (ausführlich nach
+  `cupsctl --debug-logging`)
 - Status des Druckers: `/Library/Printers/SisterHL2030/sister-status`
 
 ## Deinstallieren
@@ -85,11 +96,20 @@ Bitte nach der ersten Installation durchgehen:
 
 ## Selbst bauen
 
-Auf einem Apple-Silicon-Mac mit Xcode Command Line Tools, `cmake` und
-`pkg-config`:
+Auf einem Apple-Silicon-Mac genügen die Xcode Command Line Tools:
 
 ```sh
 bash Scripts/build_distribution_packages.sh   # Ergebnis in distrib/
+```
+
+Die Tests brauchen zusätzlich `cmake`:
+
+```sh
+cmake -S . -B build
+```
+
+```sh
+cmake --build build && ctest --test-dir build
 ```
 
 Das Druckerprotokoll ist in [docs/protocol.md](docs/protocol.md) beschrieben.

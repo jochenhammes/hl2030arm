@@ -21,16 +21,15 @@ jobs:
         run: |
           [ "$(uname -m)" = arm64 ]
           command -v cmake
-          command -v pkg-config || brew install pkgconf
 
       - name: Build packages
         run: bash Scripts/build_distribution_packages.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Tests
         run: |
-          export PKG_CONFIG_PATH="$PWD/distrib/deps-arm64/lib/pkgconfig"
-          cmake --build distrib/build-arm64 -j4 2>&1 | tee "$RUNNER_TEMP/test.log"
-          ctest --test-dir distrib/build-arm64 --output-on-failure 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee "$RUNNER_TEMP/test.log"
+          cmake --build build -j4 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+          ctest --test-dir build --output-on-failure 2>&1 | tee -a "$RUNNER_TEMP/test.log"
 
       - name: Install, print without hardware, uninstall
         run: bash Scripts/ci_install_test.sh

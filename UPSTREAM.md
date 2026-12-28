@@ -30,9 +30,24 @@ außer Deutsch und Englisch, Bilder und Screenshots.
   (`distrib/scripts-install/postinstall`, Willkommenstexte).
 - Neu: CI (`.github/workflows/build.yml`, `Scripts/ci_install_test.sh`).
 
-Encoder, Druckeranwendung und Statuswerkzeug sind unverändert. Namen und Pfade
+An diesem Tag blieben Encoder, Druckeranwendung und Statuswerkzeug unverändert. Namen und Pfade
 (`SisterHL2030`, `com.ruinelson.*`) sind absichtlich geblieben, damit sich
 Korrekturen aus dem Original leicht übernehmen lassen.
+
+## Geändert (2026-12-28)
+
+- Die PAPPL-Druckeranwendung samt Dienst und Webseite ist entfernt. Treiber ist
+  wieder der klassische CUPS-Filter aus dem Original
+  (`src/cups/rastertosisterhl2030.cpp`, zuerst unverändert übernommen) mit
+  einer neuen PPD (`ppd/brother-hl2030.ppd`). Die Einstellungen stehen in den
+  Systemeinstellungen.
+- Der Filter liest die Einstellungen der Warteschlange aus der PPD, nimmt
+  Qualität, Papier, Medientyp und Zufuhr aus dem Rasterkopf und meldet die
+  Füllstände über den Rückkanal.
+- `sister-status` hat die Betriebsart `--publish` nicht mehr.
+- PAPPL, OpenSSL, libpng und libusb werden nicht mehr gebraucht.
+
+Der Encoder ist unverändert.
 
 ## Gegenprobe des Formats
 
