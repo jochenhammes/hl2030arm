@@ -7,9 +7,9 @@ Er ist eine verschlankte Fassung von
 
 **Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac (macOS 26), installiert es,
 druckt über die macOS-Warteschlange in A4 und Letter und in allen drei
-Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder. An einem
-echten HL-2030 ist diese Fassung noch nicht geprüft, siehe
-[Testen](#testen).
+Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder. Am echten
+HL-2030 funktioniert der Treiber nach einem ersten Test; ob dort jeder Punkt
+der Liste unter [Testen](#testen) geprüft wurde, ist nicht festgehalten.
 
 ## Voraussetzungen
 
