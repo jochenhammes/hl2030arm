@@ -5,46 +5,30 @@ Er ist eine verschlankte Fassung von
 [SisterHL2030](https://github.com/RuiNelson/SisterHL2030) von Rui Nelson
 (Herkunft und Änderungen: [UPSTREAM.md](UPSTREAM.md)).
 
-**Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac (macOS 26),
-installiert es, druckt über die macOS-Warteschlange in A4 und Letter und in
-allen drei Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder.
-Die Liste unter [Testen](#testen) ist am echten HL-2030 noch nicht abgehakt.
+**Installieren:** siehe die [Installationsanleitung](INSTALL.md). Die Pakete
+liegen unter [Releases](https://github.com/jochenhammes/hl2030arm/releases/latest).
+
+**Stand (Version 0.2):** Am echten HL-2030 gedruckt und für gut befunden: A4 in
+Entwurf, Normal und Fein, zwei Kopien und der manuelle Einzug. Toner- und
+Trommelstand kommen vom Drucker an. Noch offen ist die Liste unter
+[Testen](#testen). Die CI baut die Pakete auf einem Apple-Silicon-Mac
+(macOS 26), installiert sie, druckt gegen einen Ersatzdrucker und deinstalliert
+sie wieder.
 
 ## Voraussetzungen
 
 - Mac mit Apple Silicon, macOS 11 oder neuer
 - Brother HL-2030 per USB direkt am Mac
 
-## Herunterladen
-
-Unter [Releases](https://github.com/jochenhammes/hl2030arm/releases) die
-drei `.pkg`-Dateien der neuesten Version laden.
-
-Ist dort noch nichts veröffentlicht: unter **Actions** den neuesten
-erfolgreichen Lauf **build** öffnen und das Artifact `hl2030-arm64-pkg` laden
-(GitHub-Anmeldung nötig).
-
 ## Installieren
 
-1. **Nur falls Brothers eigener Treiber installiert ist:**
-   `UninstallBrotherDrivers.pkg` ausführen. Der Installer verweigert sich sonst.
-
-   > **Achtung:** Das löscht den ganzen Ordner `/Library/Printers/Brother` und
-   > alle PPD-Dateien, deren Name mit `Brother` beginnt, also auch die Treiber
-   > **anderer** Brother-Geräte an diesem Mac.
-
-2. Drucker per USB anschließen und **einschalten**. Findet der Installer
-   keinen Drucker, bricht er mit einem Fehler ab. Dann einfach mit
-   angeschlossenem Drucker noch einmal ausführen.
-3. `InstallSisterDrivers.pkg` öffnen. Das Paket ist nicht mit einer Apple
-   Developer ID signiert, macOS blockiert es deshalb beim ersten Versuch. Dann
-   unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch
-   öffnen** klicken.
-
-Danach gibt es den Drucker **Brother HL-2030 series**. Ob er der
-Standarddrucker ist, stellst du unter Systemeinstellungen → Drucker & Scanner
-ein. Ist eine frühere Version installiert, übernimmt der Installer ihre
-Einstellungen und entfernt ihren Hintergrunddienst.
+Die [Installationsanleitung](INSTALL.md) führt Schritt für Schritt durch
+Herunterladen, Installieren, den Umstieg von Version 0.1, Fehlersuche und
+Deinstallieren. Kurz: Drucker per USB anschließen, `InstallSisterDrivers.pkg`
+aus dem neuesten
+[Release](https://github.com/jochenhammes/hl2030arm/releases/latest) öffnen und
+unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch öffnen**
+klicken.
 
 ## Einstellungen
 
@@ -59,8 +43,8 @@ Drucker:
   (Standard 100 %). Mehr beim Mittelgrau macht Grautöne dunkler. Für
   kräftigeres Schwarz das Toner sparen ausschalten.
 
-Im Druckdialog: Qualität **Draft** (300 dpi), **Normal** (600 dpi) und **Fine**
-(1200×600 dpi), Papier, Medientyp und Zufuhr.
+Im Druckdialog: Qualität **Entwurf** (300 dpi), **Normal** (600 dpi) und
+**Fein** (1200×600 dpi), Papier, Medientyp und Zufuhr.
 
 Es läuft **kein Hintergrunddienst** und es gibt keine Webseite: macOS startet
 den Filter des Treibers nur, während ein Auftrag läuft. Die Füllstände werden
@@ -73,26 +57,13 @@ funktioniert er dort nicht mehr.
 
 ## Testen
 
-Bitte nach der ersten Installation durchgehen:
+Am echten Drucker noch nicht geprüft:
 
-- [ ] Testseite auf A4: Ränder vollständig, Größe 1:1, keine fehlenden Zeilen
-- [ ] Mehrseitiges PDF und 2 Kopien
-- [ ] Ein Foto in **Normal** und in **Fine**
-- [ ] Manueller Einzug (dickes Papier oder Umschlag)
-- [ ] Toner-/Trommelstand unter Drucker & Scanner → Füllstände
+- [ ] Mehrseitiges PDF
+- [ ] Ein Foto in **Fein**
+- [ ] Abbrechen eines Auftrags
 - [ ] Drucken nach einem Neustart und nach Aus-/Einstecken des USB-Kabels
 - [ ] Deinstallieren und neu installieren
-
-## Fehlersuche
-
-- Installationsprotokoll: `/tmp/sisterhl2030-install.log`
-- Protokoll der Aufträge: `/var/log/cups/error_log` (ausführlich nach
-  `cupsctl --debug-logging`)
-- Status des Druckers: `/Library/Printers/SisterHL2030/sister-status`
-
-## Deinstallieren
-
-`UninstallSisterDrivers.pkg` ausführen.
 
 ## Selbst bauen
 
