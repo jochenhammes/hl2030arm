@@ -54,7 +54,9 @@ jobs:
             distrib/UninstallSisterDrivers.pkg
             distrib/UninstallBrotherDrivers.pkg
 
-  # Pushing a tag v* publishes the packages that the job above built and tested.
+  # A tag v* publishes the packages that the job above built and tested. If the
+  # release already exists (made on the GitHub web page, which creates the tag),
+  # the packages are attached to it.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: macos-arm64
@@ -70,6 +72,10 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" pkg/*.pkg --verify-tag
-          --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" pkg/*.pkg --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" pkg/*.pkg --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          fi

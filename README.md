@@ -21,6 +21,10 @@ echten HL-2030 ist diese Fassung noch nicht geprüft, siehe
 Unter [Releases](https://github.com/jochenhammes/hl2030arm/releases) die
 drei `.pkg`-Dateien der neuesten Version laden.
 
+Ist dort noch nichts veröffentlicht: unter **Actions** den neuesten
+erfolgreichen Lauf **build** öffnen und das Artifact `hl2030-arm64-pkg` laden
+(GitHub-Anmeldung nötig).
+
 ## Installieren
 
 1. **Nur falls Brothers eigener Treiber installiert ist:**
