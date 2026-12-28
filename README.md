@@ -13,8 +13,9 @@ Entwurf, Normal und Fein, zwei Kopien, der manuelle Einzug und das Drucken
 nach Aus- und Einstecken des USB-Kabels. Toner- und
 Trommelstand kommen vom Drucker an. Noch offen ist die Liste unter
 [Testen](#testen). Die CI baut die Pakete auf einem Apple-Silicon-Mac
-(macOS 26), installiert sie, druckt gegen einen Ersatzdrucker und deinstalliert
-sie wieder.
+(macOS 26) und ist dafür da, sie zu installieren, gegen einen Ersatzdrucker zu
+drucken und sie zu deinstallieren; für Version 0.2 ist dieser Lauf noch nicht
+durchgelaufen.
 
 ## Voraussetzungen
 
