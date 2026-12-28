@@ -1,0 +1,339 @@
+*PPD-Adobe: "4.3"
+*% SPDX-License-Identifier: GPL-2.0-or-later
+*% Brother HL-2030 for Apple Silicon Macs (hl2030arm).
+*% The settings under InstallableOptions are queue-wide: System Settings ->
+*% Printers & Scanners -> Options & Supplies. Their names and values are the
+*% ones rastertosisterhl2030 takes; the styles and sizes must match kScreens in
+*% src/encoder/halftone.h (tests/test_filter.py checks it).
+*FormatVersion: "4.3"
+*FileVersion: "2.1"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*FileSystem: False
+*PCFileName: "BRHL2030.PPD"
+*Manufacturer: "Brother"
+*ModelName: "Brother HL-2030 series"
+*Product: "(Brother HL-2030 series)"
+*ShortNickName: "Brother HL-2030 series"
+*NickName: "Brother HL-2030 series, hl2030arm"
+*1284DeviceID: "MFG:Brother;MDL:HL-2030 series;CMD:PJL,HBP;CLS:PRINTER;"
+*cupsVersion: 2.3
+*cupsModelNumber: 0
+*cupsSNMPSupplies: False
+*cupsIPPSupplies: False
+*cupsSingleFile: True
+*cupsManualCopies: False
+*cupsMaxCopies: 999
+*cupsFilter2: "application/vnd.cups-raster application/vnd.brother-hl2030 0 /Library/Printers/SisterHL2030/rastertosisterhl2030"
+*APPrinterIconPath: "/Library/Printers/SisterHL2030/.sister.icns"
+*Throughput: "18"
+*LandscapeOrientation: Plus90
+*cupsLanguages: "en de"
+
+*% Sent as colour on purpose: the filter turns colour into toner itself (see
+*% kChromaFloor). With a grey-only PPD saturated yellow prints as almost white.
+*ColorDevice: True
+*DefaultColorSpace: RGB
+*OpenUI *ColorModel/Color Mode: PickOne
+*OrderDependency: 10 AnySetup *ColorModel
+*DefaultColorModel: RGB
+*ColorModel Gray/Grayscale: "<</cupsColorSpace 18/cupsBitsPerColor 8/cupsColorOrder 0/cupsCompression 0>>setpagedevice"
+*ColorModel RGB/Color: "<</cupsColorSpace 19/cupsBitsPerColor 8/cupsColorOrder 0/cupsCompression 0>>setpagedevice"
+*CloseUI: *ColorModel
+
+*DefaultResolution: 600dpi
+*% Fine is HQ1200: a 600 dpi raster that the filter puts on a 1200x600 grid.
+*OpenUI *cupsPrintQuality/Quality: PickOne
+*OrderDependency: 10 AnySetup *cupsPrintQuality
+*DefaultcupsPrintQuality: Normal
+*cupsPrintQuality Draft/Draft: "<</cupsInteger1 3/HWResolution[300 300]>>setpagedevice"
+*cupsPrintQuality Normal/Normal: "<</cupsInteger1 4/HWResolution[600 600]>>setpagedevice"
+*cupsPrintQuality High/Fine: "<</cupsInteger1 5/HWResolution[600 600]>>setpagedevice"
+*CloseUI: *cupsPrintQuality
+
+*% 0.01 mm margins, not 0: a zero margin reads as borderless, and the print
+*% dialog then scales to fit. The filter crops to what the engine can paint.
+*OpenUI *PageSize/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: A4
+*PageSize A4: "<</PageSize[595.2756 841.8898]/ImagingBBox null>>setpagedevice"
+*PageSize Letter: "<</PageSize[612.0000 792.0000]/ImagingBBox null>>setpagedevice"
+*PageSize Legal: "<</PageSize[612.0000 1008.0000]/ImagingBBox null>>setpagedevice"
+*PageSize Executive: "<</PageSize[522.0000 756.0000]/ImagingBBox null>>setpagedevice"
+*PageSize FanFoldGermanLegal/Folio: "<</PageSize[612.0000 936.0000]/ImagingBBox null>>setpagedevice"
+*PageSize A5: "<</PageSize[419.5276 595.2756]/ImagingBBox null>>setpagedevice"
+*PageSize A6: "<</PageSize[297.6378 419.5276]/ImagingBBox null>>setpagedevice"
+*PageSize ISOB5: "<</PageSize[498.8976 708.6614]/ImagingBBox null>>setpagedevice"
+*PageSize B5/JIS B5: "<</PageSize[515.9055 728.5039]/ImagingBBox null>>setpagedevice"
+*PageSize ISOB6: "<</PageSize[354.3307 498.8976]/ImagingBBox null>>setpagedevice"
+*PageSize Env10/Envelope #10: "<</PageSize[296.9858 684.0000]/ImagingBBox null>>setpagedevice"
+*PageSize EnvDL/Envelope DL: "<</PageSize[311.8110 623.6220]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageSize
+*OpenUI *PageRegion/Media Size: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: A4
+*PageRegion A4: "<</PageSize[595.2756 841.8898]/ImagingBBox null>>setpagedevice"
+*PageRegion Letter: "<</PageSize[612.0000 792.0000]/ImagingBBox null>>setpagedevice"
+*PageRegion Legal: "<</PageSize[612.0000 1008.0000]/ImagingBBox null>>setpagedevice"
+*PageRegion Executive: "<</PageSize[522.0000 756.0000]/ImagingBBox null>>setpagedevice"
+*PageRegion FanFoldGermanLegal/Folio: "<</PageSize[612.0000 936.0000]/ImagingBBox null>>setpagedevice"
+*PageRegion A5: "<</PageSize[419.5276 595.2756]/ImagingBBox null>>setpagedevice"
+*PageRegion A6: "<</PageSize[297.6378 419.5276]/ImagingBBox null>>setpagedevice"
+*PageRegion ISOB5: "<</PageSize[498.8976 708.6614]/ImagingBBox null>>setpagedevice"
+*PageRegion B5/JIS B5: "<</PageSize[515.9055 728.5039]/ImagingBBox null>>setpagedevice"
+*PageRegion ISOB6: "<</PageSize[354.3307 498.8976]/ImagingBBox null>>setpagedevice"
+*PageRegion Env10/Envelope #10: "<</PageSize[296.9858 684.0000]/ImagingBBox null>>setpagedevice"
+*PageRegion EnvDL/Envelope DL: "<</PageSize[311.8110 623.6220]/ImagingBBox null>>setpagedevice"
+*CloseUI: *PageRegion
+*DefaultImageableArea: A4
+*ImageableArea A4: "0.0283 0.0283 595.2472 841.8614"
+*ImageableArea Letter: "0.0283 0.0283 611.9717 791.9717"
+*ImageableArea Legal: "0.0283 0.0283 611.9717 1007.9717"
+*ImageableArea Executive: "0.0283 0.0283 521.9717 755.9717"
+*ImageableArea FanFoldGermanLegal/Folio: "0.0283 0.0283 611.9717 935.9717"
+*ImageableArea A5: "0.0283 0.0283 419.4992 595.2472"
+*ImageableArea A6: "0.0283 0.0283 297.6094 419.4992"
+*ImageableArea ISOB5: "0.0283 0.0283 498.8693 708.6331"
+*ImageableArea B5/JIS B5: "0.0283 0.0283 515.8772 728.4756"
+*ImageableArea ISOB6: "0.0283 0.0283 354.3024 498.8693"
+*ImageableArea Env10/Envelope #10: "0.0283 0.0283 296.9575 683.9717"
+*ImageableArea EnvDL/Envelope DL: "0.0283 0.0283 311.7827 623.5937"
+*DefaultPaperDimension: A4
+*PaperDimension A4: "595.2756 841.8898"
+*PaperDimension Letter: "612.0000 792.0000"
+*PaperDimension Legal: "612.0000 1008.0000"
+*PaperDimension Executive: "522.0000 756.0000"
+*PaperDimension FanFoldGermanLegal/Folio: "612.0000 936.0000"
+*PaperDimension A5: "419.5276 595.2756"
+*PaperDimension A6: "297.6378 419.5276"
+*PaperDimension ISOB5: "498.8976 708.6614"
+*PaperDimension B5/JIS B5: "515.9055 728.5039"
+*PaperDimension ISOB6: "354.3307 498.8976"
+*PaperDimension Env10/Envelope #10: "296.9858 684.0000"
+*PaperDimension EnvDL/Envelope DL: "311.8110 623.6220"
+
+*OpenUI *MediaType/Media Type: PickOne
+*OrderDependency: 10 AnySetup *MediaType
+*DefaultMediaType: stationery
+*MediaType stationery/Plain Paper: "<</MediaType(stationery)>>setpagedevice"
+*MediaType stationery-letterhead/Letterhead: "<</MediaType(stationery-letterhead)>>setpagedevice"
+*MediaType envelope/Envelope: "<</MediaType(envelope)>>setpagedevice"
+*MediaType cardstock/Cardstock: "<</MediaType(cardstock)>>setpagedevice"
+*MediaType labels/Labels: "<</MediaType(labels)>>setpagedevice"
+*MediaType transparency/Transparency: "<</MediaType(transparency)>>setpagedevice"
+*CloseUI: *MediaType
+
+*OpenUI *InputSlot/Paper Source: PickOne
+*OrderDependency: 10 AnySetup *InputSlot
+*DefaultInputSlot: main
+*InputSlot main/Tray: "<</MediaPosition 0>>setpagedevice"
+*InputSlot manual/Manual Feed: "<</MediaPosition 1>>setpagedevice"
+*CloseUI: *InputSlot
+
+*% System Settings shows only this group, and only as queue-wide choices.
+*OpenGroup: InstallableOptions/Options
+
+*OpenUI *print-style/Print Style: PickOne
+*Defaultprint-style: sunflower
+*print-style pencil/Atkinson: ""
+*print-style newspaper/Halftone: ""
+*print-style floyd-steinberg/Floyd-Steinberg: ""
+*print-style bayer/Bayer: ""
+*print-style sunflower/Sunflower (recommended): ""
+*CloseUI: *print-style
+
+*OpenUI *halftone-cell/Halftone Cell Size: PickOne
+*Defaulthalftone-cell: 4
+*halftone-cell 3/3 pixels: ""
+*halftone-cell 4/4 pixels (recommended): ""
+*halftone-cell 5/5 pixels: ""
+*halftone-cell 6/6 pixels: ""
+*halftone-cell 7/7 pixels: ""
+*CloseUI: *halftone-cell
+
+*OpenUI *floyd-steinberg-dot/Floyd-Steinberg Dot Size: PickOne
+*Defaultfloyd-steinberg-dot: 1
+*floyd-steinberg-dot 1/1 pixel (recommended): ""
+*floyd-steinberg-dot 2/2 pixels: ""
+*floyd-steinberg-dot 3/3 pixels: ""
+*CloseUI: *floyd-steinberg-dot
+
+*OpenUI *bayer-matrix/Bayer Matrix Size: PickOne
+*Defaultbayer-matrix: 8
+*bayer-matrix 2/2 x 2: ""
+*bayer-matrix 4/4 x 4: ""
+*bayer-matrix 8/8 x 8 (recommended): ""
+*bayer-matrix 16/16 x 16: ""
+*CloseUI: *bayer-matrix
+
+*OpenUI *sunflower-seed/Sunflower Seed Spacing: PickOne
+*Defaultsunflower-seed: 6
+*sunflower-seed 4/4 pixels: ""
+*sunflower-seed 5/5 pixels: ""
+*sunflower-seed 6/6 pixels (recommended): ""
+*sunflower-seed 8/8 pixels: ""
+*sunflower-seed 10/10 pixels: ""
+*sunflower-seed 12/12 pixels: ""
+*CloseUI: *sunflower-seed
+
+*OpenUI *toner-save-draft/Toner Save in Draft: Boolean
+*Defaulttoner-save-draft: True
+*toner-save-draft False/Off: ""
+*toner-save-draft True/On: ""
+*CloseUI: *toner-save-draft
+
+*OpenUI *toner-save-normal/Toner Save in Normal: Boolean
+*Defaulttoner-save-normal: True
+*toner-save-normal False/Off: ""
+*toner-save-normal True/On: ""
+*CloseUI: *toner-save-normal
+
+*OpenUI *toner-save-fine/Toner Save in Fine: Boolean
+*Defaulttoner-save-fine: False
+*toner-save-fine False/Off: ""
+*toner-save-fine True/On: ""
+*CloseUI: *toner-save-fine
+
+*% The user's ink curve, in tenths of a percent, as the filter takes it.
+*OpenUI *ink-mid-point/Ink for Mid Grey: PickOne
+*Defaultink-mid-point: 500
+*ink-mid-point 300/30 % (lighter): ""
+*ink-mid-point 350/35 %: ""
+*ink-mid-point 400/40 %: ""
+*ink-mid-point 450/45 %: ""
+*ink-mid-point 500/50 % (standard): ""
+*ink-mid-point 550/55 %: ""
+*ink-mid-point 600/60 %: ""
+*ink-mid-point 650/65 %: ""
+*ink-mid-point 700/70 % (darker): ""
+*CloseUI: *ink-mid-point
+
+*OpenUI *ink-saturation-point/Ink for Black: PickOne
+*Defaultink-saturation-point: 1000
+*ink-saturation-point 750/75 %: ""
+*ink-saturation-point 800/80 %: ""
+*ink-saturation-point 850/85 %: ""
+*ink-saturation-point 900/90 %: ""
+*ink-saturation-point 950/95 %: ""
+*ink-saturation-point 1000/100 % (standard): ""
+*CloseUI: *ink-saturation-point
+
+*CloseGroup: InstallableOptions
+
+*APPrinterPreset DraftGray/Black and White - Draft: "
+  *cupsPrintQuality Draft *ColorModel Gray
+  com.apple.print.preset.graphicsType General
+  com.apple.print.preset.quality draft
+  com.apple.print.preset.output-mode monochrome"
+*End
+*APPrinterPreset Gray/Black and White: "
+  *cupsPrintQuality Normal *ColorModel Gray
+  com.apple.print.preset.graphicsType General
+  com.apple.print.preset.quality mid
+  com.apple.print.preset.output-mode monochrome"
+*End
+*APPrinterPreset Color/Color: "
+  *cupsPrintQuality Normal *ColorModel RGB
+  com.apple.print.preset.graphicsType General
+  com.apple.print.preset.quality mid"
+*End
+*APPrinterPreset GrayDeep/Black and White - Fine: "
+  *cupsPrintQuality High *ColorModel Gray
+  com.apple.print.preset.graphicsType General
+  com.apple.print.preset.quality high
+  com.apple.print.preset.output-mode monochrome"
+*End
+*APPrinterPreset Photo_on_Plain_Paper/Photo on Plain Paper: "
+  *cupsPrintQuality High *ColorModel RGB *MediaType stationery
+  com.apple.print.preset.graphicsType Photo
+  com.apple.print.preset.quality high"
+*End
+
+*de.Translation ColorModel/Farbmodus: ""
+*de.ColorModel Gray/Graustufen: ""
+*de.ColorModel RGB/Farbe: ""
+*de.Translation cupsPrintQuality/Qualität: ""
+*de.cupsPrintQuality Draft/Entwurf: ""
+*de.cupsPrintQuality Normal/Normal: ""
+*de.cupsPrintQuality High/Fein: ""
+*de.Translation PageSize/Papierformat: ""
+*de.PageSize A4/A4: ""
+*de.PageSize Letter/US Letter: ""
+*de.PageSize Legal/US Legal: ""
+*de.PageSize Executive/US Executive: ""
+*de.PageSize FanFoldGermanLegal/Folio: ""
+*de.PageSize A5/A5: ""
+*de.PageSize A6/A6: ""
+*de.PageSize ISOB5/ISO B5: ""
+*de.PageSize B5/JIS B5: ""
+*de.PageSize ISOB6/ISO B6: ""
+*de.PageSize Env10/Umschlag Nr. 10: ""
+*de.PageSize EnvDL/Umschlag DL: ""
+*de.Translation MediaType/Medientyp: ""
+*de.MediaType stationery/Normalpapier: ""
+*de.MediaType stationery-letterhead/Briefpapier: ""
+*de.MediaType envelope/Umschlag: ""
+*de.MediaType cardstock/Karton: ""
+*de.MediaType labels/Etiketten: ""
+*de.MediaType transparency/Folie: ""
+*de.Translation InputSlot/Papierzufuhr: ""
+*de.InputSlot main/Kassette: ""
+*de.InputSlot manual/Manueller Einzug: ""
+*de.Translation InstallableOptions/Optionen: ""
+*de.Translation print-style/Rasterstil: ""
+*de.print-style pencil/Atkinson: ""
+*de.print-style newspaper/Zeitungsraster: ""
+*de.print-style floyd-steinberg/Floyd-Steinberg: ""
+*de.print-style bayer/Bayer: ""
+*de.print-style sunflower/Sunflower (empfohlen): ""
+*de.Translation halftone-cell/Zellengröße Zeitungsraster: ""
+*de.halftone-cell 3/3 Pixel: ""
+*de.halftone-cell 4/4 Pixel (empfohlen): ""
+*de.halftone-cell 5/5 Pixel: ""
+*de.halftone-cell 6/6 Pixel: ""
+*de.halftone-cell 7/7 Pixel: ""
+*de.Translation floyd-steinberg-dot/Punktgröße Floyd-Steinberg: ""
+*de.floyd-steinberg-dot 1/1 Pixel (empfohlen): ""
+*de.floyd-steinberg-dot 2/2 Pixel: ""
+*de.floyd-steinberg-dot 3/3 Pixel: ""
+*de.Translation bayer-matrix/Matrixgröße Bayer: ""
+*de.bayer-matrix 2/2 x 2: ""
+*de.bayer-matrix 4/4 x 4: ""
+*de.bayer-matrix 8/8 x 8 (empfohlen): ""
+*de.bayer-matrix 16/16 x 16: ""
+*de.Translation sunflower-seed/Punktabstand Sunflower: ""
+*de.sunflower-seed 4/4 Pixel: ""
+*de.sunflower-seed 5/5 Pixel: ""
+*de.sunflower-seed 6/6 Pixel (empfohlen): ""
+*de.sunflower-seed 8/8 Pixel: ""
+*de.sunflower-seed 10/10 Pixel: ""
+*de.sunflower-seed 12/12 Pixel: ""
+*de.Translation toner-save-draft/Toner sparen bei Entwurf: ""
+*de.toner-save-draft False/Aus: ""
+*de.toner-save-draft True/Ein: ""
+*de.Translation toner-save-normal/Toner sparen bei Normal: ""
+*de.toner-save-normal False/Aus: ""
+*de.toner-save-normal True/Ein: ""
+*de.Translation toner-save-fine/Toner sparen bei Fein: ""
+*de.toner-save-fine False/Aus: ""
+*de.toner-save-fine True/Ein: ""
+*de.Translation ink-mid-point/Deckung für Mittelgrau: ""
+*de.ink-mid-point 300/30 % (heller): ""
+*de.ink-mid-point 350/35 %: ""
+*de.ink-mid-point 400/40 %: ""
+*de.ink-mid-point 450/45 %: ""
+*de.ink-mid-point 500/50 % (Standard): ""
+*de.ink-mid-point 550/55 %: ""
+*de.ink-mid-point 600/60 %: ""
+*de.ink-mid-point 650/65 %: ""
+*de.ink-mid-point 700/70 % (dunkler): ""
+*de.Translation ink-saturation-point/Deckung für Schwarz: ""
+*de.ink-saturation-point 750/75 %: ""
+*de.ink-saturation-point 800/80 %: ""
+*de.ink-saturation-point 850/85 %: ""
+*de.ink-saturation-point 900/90 %: ""
+*de.ink-saturation-point 950/95 %: ""
+*de.ink-saturation-point 1000/100 % (Standard): ""
+*% End of PPD

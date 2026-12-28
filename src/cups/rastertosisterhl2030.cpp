@@ -2,10 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // CUPS filter: application/vnd.cups-raster → Brother HL-2030 mode-1030.
+//
+// Modified for hl2030arm, 2026-12-28: this is the shipping driver again. It
+// reads the queue's settings from the PPD, takes quality, paper, media type and
+// tray from the raster header ppd/brother-hl2030.ppd produces, and reports
+// toner and drum over the back channel.
 
+#include <cups/cups.h>
 #include <cups/raster.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -14,11 +22,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "encoder/halftone.h"
 #include "encoder/job.h"
+#include "status/pjl.h"
 
 namespace {
 
@@ -27,145 +37,111 @@ volatile sig_atomic_t interrupted = 0;
 
 void on_sigterm(int) { interrupted = 1; }
 
-// ASCII uppercase. Option tokens from CUPS arrive in mixed case.
-std::string upper(std::string s) {
+// ASCII lowercase. A PPD's Boolean choices are "True" and "False".
+std::string lower(std::string s) {
   for (char& c : s) {
-    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   return s;
 }
 
-// Value of `key=` in a CUPS option string. Keys match as whole tokens
-// so `media` does not steal `media-type`.
-std::string option_value(const char* options, const char* key) {
-  if (!options || !key || !*key) {
-    return {};
-  }
-  const size_t klen = std::strlen(key);
-  const char* p = options;
-  while (*p) {
-    while (*p == ' ' || *p == '\t') {
-      ++p;
+// The settings in force for this job. CUPS hands a filter only the options of
+// the job itself, in argv[5]; what System Settings stores for the queue is the
+// *Default... lines of the queue's PPD, whose path is in $PPD. A job's own
+// value wins, as with `lp -o print-style=newspaper`.
+class Settings {
+ public:
+  Settings(const char* job_options, const char* ppd_path) {
+    num_job_ = cupsParseOptions(job_options, 0, &job_);
+    FILE* ppd = ppd_path ? std::fopen(ppd_path, "r") : nullptr;
+    if (!ppd) {
+      std::fprintf(stderr, "WARNING: cannot read the queue's PPD; printing "
+                           "with the built-in settings\n");
+      return;
     }
-    if (std::strncmp(p, key, klen) == 0 && p[klen] == '=') {
-      p += klen + 1;
-      const char* end = p;
-      while (*end && *end != ' ' && *end != '\t') {
-        ++end;
-      }
-      return std::string(p, static_cast<size_t>(end - p));
+    static const char kDefault[] = "*Default";
+    char line[1024];
+    while (std::fgets(line, sizeof(line), ppd)) {
+      if (std::strncmp(line, kDefault, sizeof(kDefault) - 1) != 0) continue;
+      const char* name = line + sizeof(kDefault) - 1;
+      const char* colon = std::strchr(name, ':');
+      if (!colon) continue;
+      const char* value = colon + 1;
+      while (*value == ' ' || *value == '\t') ++value;
+      const size_t length = std::strcspn(value, " \t\r\n");
+      queue_[std::string(name, colon)] = std::string(value, length);
     }
-    while (*p && *p != ' ' && *p != '\t') {
-      ++p;
-    }
+    std::fclose(ppd);
   }
-  return {};
+
+  ~Settings() { cupsFreeOptions(num_job_, job_); }
+  Settings(const Settings&) = delete;
+  Settings& operator=(const Settings&) = delete;
+
+  // The job's value of `key`, else the queue's, else "".
+  std::string value(const char* key) const {
+    if (const char* v = cupsGetOption(key, num_job_, job_)) return v;
+    const auto found = queue_.find(key);
+    return found == queue_.end() ? std::string() : found->second;
+  }
+
+  bool flag(const char* key, bool fallback) const {
+    const std::string v = lower(value(key));
+    if (v == "true" || v == "on" || v == "yes") return true;
+    if (v == "false" || v == "off" || v == "no") return false;
+    return fallback;
+  }
+
+  // An integer setting, or `fallback` when it is missing or not a number.
+  int number(const char* key, int fallback) const {
+    const std::string v = value(key);
+    char* end = nullptr;
+    const long parsed = std::strtol(v.c_str(), &end, 10);
+    return v.empty() || *end ? fallback : static_cast<int>(parsed);
+  }
+
+ private:
+  int num_job_ = 0;
+  cups_option_t* job_ = nullptr;
+  std::map<std::string, std::string> queue_;
+};
+
+// MediaType of ppd/brother-hl2030.ppd → PJL MEDIATYPE. Letterhead is
+// ordinary-weight paper and feeds from the tray; THICK is manual-only (see
+// "Paper source (PCL)" in docs/protocol.md), which is right for card and
+// labels.
+std::string pjl_media(const char* media_type) {
+  const std::string t = media_type ? media_type : "";
+  if (t == "envelope") return "ENVELOPES";
+  if (t == "cardstock" || t == "labels") return "THICK";
+  if (t == "transparency") return "TRANSPARENCY";
+  return "REGULAR";
 }
 
-// A true/false option, the printer application's toner-save-* vocabulary.
-bool option_bool(const char* options, const char* key, bool fallback) {
-  const std::string v = option_value(options, key);
-  if (v == "true" || v == "on" || v == "yes") return true;
-  if (v == "false" || v == "off" || v == "no") return false;
-  return fallback;
-}
-
-// An integer option, or `fallback` when it is missing or not a number.
-int option_int(const char* options, const char* key, int fallback) {
-  const std::string v = option_value(options, key);
-  char* end = nullptr;
-  const long parsed = std::strtol(v.c_str(), &end, 10);
-  return v.empty() || *end ? fallback : static_cast<int>(parsed);
-}
-
-// CUPS MediaType string or cupsMediaType enum → PJL MEDIATYPE. The string
-// wins when present; the numeric fallback is the cupsMediaType table.
-std::string pjl_media(const char* media_type, unsigned cups_media) {
-  std::string m = media_type ? media_type : "";
-  m = upper(m);
-  if (m == "THIN") {
-    return "THIN";
-  }
-  if (m == "THICK") {
-    return "THICK";
-  }
-  if (m == "THICKPAPER2" || m == "THICKER" || m == "THICKERPAPER2") {
-    return "THICK2";
-  }
-  if (m == "TRANSPARENCY" || m == "TRANSPARENCIES" || m == "TRANS") {
-    return "TRANSPARENCY";
-  }
-  if (m == "ENV" || m == "ENVELOPES") {
-    return "ENVELOPES";
-  }
-  if (m == "ENVTHICK" || m == "ENV.THICK") {
-    return "ENVTHICK";
-  }
-  if (m == "ENVTHIN" || m == "ENV.THIN") {
-    return "ENVTHIN";
-  }
-  if (m == "RECYCLED") {
-    return "RECYCLED";
-  }
-  switch (cups_media) {
-    case 2:
-      return "THIN";
-    case 3:
-      return "THICK";
-    case 4:
-      return "THICK2";
-    case 6:
-      return "TRANSPARENCY";
-    case 7:
-      return "ENVELOPES";
-    case 8:
-      return "ENVTHICK";
-    case 9:
-      return "ENVTHIN";
-    case 10:
-      return "RECYCLED";
-    default:
-      return "REGULAR";
-  }
-}
-
-// cupsPageSizeName, then PageSize in points, then A4. Names are uppercased
-// so "Letter" and "LETTER" both match.
+// PageSize choice of ppd/brother-hl2030.ppd → PJL PAPER. Else by size in
+// points, then A4.
 std::string pjl_paper(const cups_page_header2_t& h) {
-  std::string name = h.cupsPageSizeName[0] ? h.cupsPageSizeName : "";
-  name = upper(name);
-  if (name == "LETTER" || name == "USLETTER") {
-    return "LETTER";
+  static const struct {
+    const char* page_size;
+    const char* paper;
+  } kPapers[] = {
+      {"A4", "A4"},          {"Letter", "LETTER"},
+      {"Legal", "LEGAL"},    {"Executive", "EXECUTIVE"},
+      {"FanFoldGermanLegal", "FOLIO"},
+      {"A5", "A5"},          {"A6", "A6"},
+      {"ISOB5", "B5"},       {"B5", "B5"},
+      {"ISOB6", "B6"},       {"Env10", "COM10"},
+      {"EnvDL", "DL"},
+  };
+  for (const auto& entry : kPapers) {
+    if (std::strcmp(h.cupsPageSizeName, entry.page_size) == 0) {
+      return entry.paper;
+    }
   }
-  if (name == "LEGAL") {
-    return "LEGAL";
-  }
-  if (name == "EXECUTIVE" || name == "EXECTIVE") {
-    return "EXECUTIVE";
-  }
-  if (name == "FOLIO") {
-    return "FOLIO";
-  }
-  if (name == "A4" || name == "A5" || name == "A6" || name == "B5" ||
-      name == "B6" || name == "C5" || name == "DL") {
-    return name;
-  }
-  if (name.find("MONARCH") != std::string::npos) {
-    return "MONARCH";
-  }
-  if (name.find("ENV10") != std::string::npos || name == "COM10") {
-    return "COM10";
-  }
-  // Fall back on page size in points.
   const unsigned w = h.PageSize[0];
   const unsigned l = h.PageSize[1];
-  if (w >= 580 && w <= 610 && l >= 820 && l <= 860) {
-    return "A4";
-  }
-  if (w >= 600 && w <= 625 && l >= 780 && l <= 805) {
-    return "LETTER";
-  }
-  return name.empty() ? "A4" : name;
+  if (w >= 600 && w <= 625 && l >= 780 && l <= 805) return "LETTER";
+  return "A4";
 }
 
 // Raster HWResolution → 300 / 600 / 1200. Thresholds sit halfway between
@@ -181,33 +157,26 @@ int pjl_resolution(const cups_page_header2_t& h) {
   return 300;
 }
 
-// Quality: draft=300 dpi, normal=600 dpi, high=HQ1200. Whether each one
-// also sets ECONOMODE is the toner-save-* options in main().
-int requested_resolution(const char* options, const cups_page_header2_t& h) {
-  std::string q = upper(option_value(options, "print-quality"));
-  if (q.empty()) {
-    q = upper(option_value(options, "cupsPrintQuality"));
+// Quality: draft=300 dpi, normal=600 dpi, high=HQ1200. The PPD puts the IPP
+// quality (3/4/5) into cupsInteger1, which CUPS has already settled from the
+// job's cupsPrintQuality or print-quality. PJL RESOLUTION must match the
+// bitmap: a 300 dpi page with RESOLUTION=600 prints at half size. Whether each
+// mode also sets ECONOMODE is the toner-save-* settings.
+int requested_resolution(const cups_page_header2_t& h) {
+  int resolution = 0;
+  switch (h.cupsInteger[1]) {
+    case 3:
+      return 300;
+    case 4:
+      resolution = 600;
+      break;
+    case 5:
+      resolution = 1200;
+      break;
+    default:
+      return pjl_resolution(h);
   }
-  if (q == "DRAFT" || q == "3") {
-    return 300;
-  }
-  if (q == "HIGH" || q == "5" || q == "BEST") {
-    return 1200;
-  }
-  if (q == "NORMAL" || q == "4") {
-    return 600;
-  }
-  const std::string pr = option_value(options, "printer-resolution");
-  if (pr.find("1200") != std::string::npos) {
-    return 1200;
-  }
-  if (pr.find("300") != std::string::npos) {
-    return 300;
-  }
-  if (pr.find("600") != std::string::npos) {
-    return 600;
-  }
-  return pjl_resolution(h);
+  return pjl_resolution(h) == 300 ? 300 : resolution;
 }
 
 // Short name for the CUPS log line: 300dpi / 600dpi / HQ1200.
@@ -291,10 +260,103 @@ void pack_1bit_row(const cups_page_header2_t& h, const unsigned char* src,
   }
 }
 
+double now_seconds() {
+  timeval now;
+  gettimeofday(&now, nullptr);
+  return static_cast<double>(now.tv_sec) +
+         static_cast<double>(now.tv_usec) / 1e6;
+}
+
+// The back channel: what the printer says, as cupsd hands it to every filter.
+constexpr int kBackChannel = 3;
+
+// One read from the back channel, waiting at most `timeout_ms`. 0 when nothing
+// came, -1 when the channel is gone. Not cupsBackChannelRead: on macOS that one
+// was seen to sit far past its timeout on a silent channel, which would hold
+// every job for as long as the printer says nothing.
+ssize_t read_back_channel(char* buffer, size_t bytes, int timeout_ms) {
+  pollfd channel{kBackChannel, POLLIN, 0};
+  if (poll(&channel, 1, timeout_ms) <= 0) return 0;
+  const ssize_t got = read(kBackChannel, buffer, bytes);
+  return got > 0 ? got : -1;
+}
+
+// Toner, drum and the engine's state, asked over PJL before the job's data:
+// the printer is idle then. CUPS keeps what a job reports until the next one
+// does, and System Settings shows it as the supply levels. Only under cupsd;
+// outside it there is no back channel.
+void report_supplies() {
+  char buffer[2048];
+
+  // Drop what an earlier exchange left behind: the HL-2030's readback lags a
+  // command behind.
+  const double start = now_seconds();
+  while (now_seconds() - start < 0.5 &&
+         read_back_channel(buffer, sizeof(buffer), 100) > 0) {
+  }
+
+  const std::string query = sisterhl2030::pjl_supply_query();
+  std::fwrite(query.data(), 1, query.size(), stdout);
+  std::fflush(stdout);
+
+  std::string reply;
+  const double sent = now_seconds();
+  while (now_seconds() - sent < 3.0 &&
+         !sisterhl2030::pjl_response_complete(reply)) {
+    const ssize_t got = read_back_channel(buffer, sizeof(buffer), 250);
+    if (got > 0) {
+      reply.append(buffer, static_cast<size_t>(got));
+    } else if (got < 0) {
+      break;
+    }
+  }
+  if (reply.empty()) {
+    std::fprintf(stderr, "DEBUG: no PJL status reply\n");
+    return;
+  }
+
+  const sisterhl2030::PrinterStatus st = sisterhl2030::parse_pjl_status(reply);
+  // -1 is CUPS's "unknown".
+  const int toner = st.toner_percent < 0 ? -1 : st.toner_percent;
+  const int drum = st.drum_percent < 0 ? -1 : st.drum_percent;
+  std::fprintf(stderr, "ATTR: marker-colors=#000000,none\n");
+  std::fprintf(stderr, "ATTR: marker-names='\"%s\",\"%s\"'\n",
+               sisterhl2030::toner_description(),
+               sisterhl2030::drum_description());
+  std::fprintf(stderr, "ATTR: marker-types=toner,opc\n");
+  std::fprintf(stderr, "ATTR: marker-low-levels=%d,%d\n",
+               sisterhl2030::kTonerLowPercent, sisterhl2030::kDrumLowPercent);
+  std::fprintf(stderr, "ATTR: marker-high-levels=100,100\n");
+  std::fprintf(stderr, "ATTR: marker-levels=%d,%d\n", toner, drum);
+
+  const struct {
+    bool set;
+    const char* reason;
+  } reasons[] = {
+      {st.toner_low && !st.toner_empty, "toner-low-warning"},
+      {st.toner_empty, "toner-empty-warning"},
+      {st.drum_low && !st.drum_empty, "marker-supply-low-warning"},
+      {st.drum_empty, "marker-supply-empty-warning"},
+      {st.cover_open, "cover-open-report"},
+      {st.media_jam, "media-jam-report"},
+      {st.media_empty, "media-empty-report"},
+      {st.media_needed, "media-needed-report"},
+  };
+  for (const auto& r : reasons) {
+    std::fprintf(stderr, "STATE: %c%s\n", r.set ? '+' : '-', r.reason);
+  }
+  std::fprintf(stderr, "DEBUG: CODE=%d toner %d%%, drum %d%% (page count %d)\n",
+               st.code, toner, drum, st.pagecount);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
   setbuf(stderr, nullptr);
+  // Look for the back channel before anything else is opened, which could take
+  // its number.
+  const bool back_channel =
+      std::getenv("DEVICE_URI") && fcntl(kBackChannel, F_GETFD) != -1;
   std::fprintf(stderr, "INFO: SisterHL2030 raster filter\n");
 
   if (argc != 6 && argc != 7) {
@@ -308,10 +370,11 @@ int main(int argc, char* argv[]) {
   const char* options = argv[5];
   const char* filename = argc == 7 ? argv[6] : nullptr;
 
-  // Same keyword as the printer application's print-style attribute, so the
-  // reference path can make the same bits for any style
-  // (`-o print-style=newspaper`). Absent or unknown means Pencil.
-  const std::string style = option_value(options, "print-style");
+  // What System Settings stores for this queue, overridden by the job's own
+  // options. Read per job, so a change applies to the very next one.
+  const Settings settings(options, std::getenv("PPD"));
+
+  const std::string style = settings.value("print-style");
   const sisterhl2030::ScreenCalibration* screen_for_job =
       sisterhl2030::screen_for_style(style.c_str());
   if (!screen_for_job) {
@@ -321,26 +384,24 @@ int main(int argc, char* argv[]) {
     }
     screen_for_job = &sisterhl2030::kDefaultScreen;
   }
-  // The screen's size, from its own setting such as `halftone-cell`, the
-  // nearest size as the printer application takes it.
+  // The screen's size, from its own setting such as `halftone-cell`.
   const sisterhl2030::SizeSetting* setting = screen_for_job->setting;
   const sisterhl2030::ScreenCalibration screen =
       setting ? sisterhl2030::with_size(
                     *screen_for_job,
                     static_cast<unsigned>(std::max(
-                        0, option_int(options, setting->attribute,
-                                      static_cast<int>(setting->calibrated)))))
+                        0, settings.number(
+                               setting->attribute,
+                               static_cast<int>(setting->calibrated)))))
               : *screen_for_job;
 
-  // The printer application's other settings, under the same names and with
-  // the same defaults, so this reference path keeps making the same bits.
-  const bool toner_save_draft = option_bool(options, "toner-save-draft", true);
-  const bool toner_save_normal = option_bool(options, "toner-save-normal", true);
-  const bool toner_save_fine = option_bool(options, "toner-save-fine", false);
+  const bool toner_save_draft = settings.flag("toner-save-draft", true);
+  const bool toner_save_normal = settings.flag("toner-save-normal", true);
+  const bool toner_save_fine = settings.flag("toner-save-fine", false);
   sisterhl2030::InkCurve ink;
-  ink.mid_point = option_int(options, "ink-mid-point", ink.mid_point);
+  ink.mid_point = settings.number("ink-mid-point", ink.mid_point);
   ink.saturation_point =
-      option_int(options, "ink-saturation-point", ink.saturation_point);
+      settings.number("ink-saturation-point", ink.saturation_point);
   if (!sisterhl2030::ink_curve_valid(ink)) {
     const sisterhl2030::InkCurve asked = ink;
     ink = sisterhl2030::drawable_ink_curve(asked);
@@ -350,6 +411,11 @@ int main(int argc, char* argv[]) {
                  asked.mid_point, asked.saturation_point, ink.mid_point,
                  ink.saturation_point);
   }
+  std::fprintf(stderr,
+               "DEBUG: settings: style %s, size %u, toner save %d/%d/%d, ink "
+               "%d/%d\n",
+               screen.style, screen.size, toner_save_draft, toner_save_normal,
+               toner_save_fine, ink.mid_point, ink.saturation_point);
   const std::vector<uint8_t> ink_lut = sisterhl2030::ink_curve_lut(ink);
 
   signal(SIGTERM, on_sigterm);
@@ -370,6 +436,10 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
+  if (back_channel) {
+    report_supplies();
+  }
+
   sisterhl2030::Job job(stdout, job_title ? job_title : "SisterHL2030");
   cups_page_header2_t header;
   std::vector<uint8_t> raw_line;
@@ -384,22 +454,16 @@ int main(int argc, char* argv[]) {
     }
 
     sisterhl2030::PageParams params;
-    params.resolution = requested_resolution(options, header);
+    params.resolution = requested_resolution(header);
     params.copies = static_cast<int>(std::max(1u, header.NumCopies));
     params.economode = params.resolution >= 900 ? toner_save_fine
                        : params.resolution >= 450 ? toner_save_normal
                                                   : toner_save_draft;
     params.papersize = pjl_paper(header);
-    params.mediatype = pjl_media(header.MediaType, header.cupsMediaType);
-    {
-      std::string tray = upper(option_value(options, "InputSlot"));
-      if (tray.empty()) {
-        tray = upper(option_value(options, "media-source"));
-      }
-      if (tray == "MANUAL" || tray == "MPTRAY" || tray == "BY-PASS-TRAY" ||
-          tray == "BYPASS") {
-        params.sourcetray = "MANUAL";
-      }
+    params.mediatype = pjl_media(header.MediaType);
+    // InputSlot manual sets MediaPosition 1 in the PPD.
+    if (header.MediaPosition == 1) {
+      params.sourcetray = "MANUAL";
     }
 
     const bool already_1bit =
@@ -413,7 +477,7 @@ int main(int argc, char* argv[]) {
     const bool resampling =
         raster_dpi != grid.dpi_x || raster_dpi != grid.dpi_y;
     std::fprintf(stderr,
-                 "INFO: page %ux%u %ubit/%u colorspace=%u 1bit=%s "
+                 "DEBUG: page %ux%u %ubit/%u colorspace=%u 1bit=%s "
                  "mode=%s ECONOMODE=%s\n",
                  header.cupsWidth, header.cupsHeight, header.cupsBitsPerPixel,
                  header.cupsNumColors, header.cupsColorSpace,
@@ -466,7 +530,7 @@ int main(int argc, char* argv[]) {
       }
       if (resampling) {
         sisterhl2030::resample_to_grid(toner, out_w, out_h, raster_dpi, grid);
-        std::fprintf(stderr, "INFO: resampled to the %dx%d dpi grid, %ux%u\n",
+        std::fprintf(stderr, "DEBUG: resampled to the %dx%d dpi grid, %ux%u\n",
                      grid.dpi_x, grid.dpi_y, out_w, out_h);
       }
       // Then down to what the engine can actually paint, in the same place
@@ -494,7 +558,7 @@ int main(int argc, char* argv[]) {
                                         grid);
         if (out_w != sheet_pixels_w || out_h != sheet_pixels_h) {
           std::fprintf(stderr,
-                       "INFO: cropped the %ux%u sheet to the engine's "
+                       "DEBUG: cropped the %ux%u sheet to the engine's "
                        "imageable area, %ux%u (%u bytes/line, was %u)\n",
                        sheet_pixels_w, sheet_pixels_h, out_w, out_h,
                        (out_w + 7) / 8, (sheet_pixels_w + 7) / 8);
@@ -505,14 +569,14 @@ int main(int argc, char* argv[]) {
           const double mean =
               static_cast<double>(toner_sum) /
               (static_cast<double>(header.cupsWidth) * header.cupsHeight);
-          std::fprintf(stderr, "INFO: mean toner before dither %.1f / 255\n",
+          std::fprintf(stderr, "DEBUG: mean toner before dither %.1f / 255\n",
                        mean);
           const sisterhl2030::DotTransfer dt =
               sisterhl2030::engine_transfer(screen, grid);
           const std::vector<uint8_t> transfer = sisterhl2030::compose_luts(
               ink_lut, sisterhl2030::dot_transfer_lut(dt));
           std::fprintf(stderr,
-                       "INFO: %s dot transfer %dx%d dpi gain %.2f density "
+                       "DEBUG: %s dot transfer %dx%d dpi gain %.2f density "
                        "%.2f ink limit %.0f%%, 25/50/75%% ask for %u/%u/%u\n",
                        screen.name, grid.dpi_x, grid.dpi_y,
                        sisterhl2030::contrast_gain(dt), dt.density,
@@ -566,7 +630,8 @@ int main(int argc, char* argv[]) {
     };
 
     job.encode_page(params, static_cast<int>(out_h * repeat),
-                    static_cast<int>(packed.size()), next_line);
+                    static_cast<int>(packed.size()), next_line,
+                    []() { return interrupted != 0; });
     std::fprintf(stderr, "PAGE: %d %u\n", job.pages(), header.NumCopies);
   }
 
