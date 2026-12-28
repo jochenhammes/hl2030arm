@@ -51,7 +51,12 @@ ein.
 - Im Druckdialog: Qualität **Draft** (300 dpi, Tonersparen), **Normal**
   (600 dpi, Tonersparen) und **Fine** (1200×600 dpi).
 - Unter <http://localhost:8631/> beim Drucker **Printing Defaults**:
-  Rasterstil für Graustufen und Fotos, Tonersparen je Qualität, Helligkeit.
+  Rasterstil für Graustufen und Fotos, Tonersparen je Qualität und die
+  Schwärzung. Die Werte sind in Zehntelprozent: **Ink mid point** (Standard
+  500) macht Grautöne höher dunkler und niedriger heller, **Ink saturation
+  point** (Standard 1000, mehr geht nicht) hellt bei kleineren Werten auch
+  Schwarz auf. Für kräftigeres Schwarz das Tonersparen ausschalten; in Draft
+  und Normal ist es ab Werk an.
 
 Ein Hintergrunddienst übernimmt das Drucken. Er ist nur auf diesem Mac
 erreichbar, nicht im Netzwerk. AirPrint für andere Geräte gibt es nicht.
