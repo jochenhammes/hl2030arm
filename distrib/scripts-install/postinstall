@@ -81,7 +81,7 @@ set +e
 
   # Without -x first: an existing queue keeps its name, its waiting jobs and
   # its place as the default printer.
-  echo "Setting up the print queue on $uri…"
+  echo "Setting up the print queue on ${uri}..."
   lpadmin -p "$QUEUE" -v "$uri" -P "$PPD" -E \
     -D "Brother HL-2030 series" -L "SisterHL2030" \
     -o printer-is-shared=false
