@@ -10,12 +10,12 @@ liegen unter [Releases](https://github.com/jochenhammes/hl2030arm/releases/lates
 
 **Stand (Version 0.2):** Am echten HL-2030 gedruckt und für gut befunden: A4 in
 Entwurf, Normal und Fein, zwei Kopien, der manuelle Einzug und das Drucken
-nach Aus- und Einstecken des USB-Kabels. Toner- und
+nach Aus- und Einstecken des USB-Kabels, außerdem Deinstallieren und neu
+Installieren. Toner- und
 Trommelstand kommen vom Drucker an. Noch offen ist die Liste unter
 [Testen](#testen). Die CI baut die Pakete auf einem Apple-Silicon-Mac
-(macOS 26) und ist dafür da, sie zu installieren, gegen einen Ersatzdrucker zu
-drucken und sie zu deinstallieren; für Version 0.2 ist dieser Lauf noch nicht
-durchgelaufen.
+(macOS 26), installiert sie, druckt gegen einen Ersatzdrucker und deinstalliert
+sie wieder; für den Code von Version 0.2 ist das bestanden.
 
 ## Voraussetzungen
 
@@ -65,7 +65,6 @@ Am echten Drucker noch nicht geprüft:
 - [ ] Ein Foto in **Fein**
 - [ ] Abbrechen eines Auftrags
 - [ ] Drucken nach einem Neustart
-- [ ] Deinstallieren und neu installieren
 
 ## Selbst bauen
 
