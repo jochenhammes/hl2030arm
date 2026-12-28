@@ -5,7 +5,7 @@ Er ist eine verschlankte Fassung von
 [SisterHL2030](https://github.com/RuiNelson/SisterHL2030) von Rui Nelson
 (Herkunft und Änderungen: [UPSTREAM.md](UPSTREAM.md)).
 
-**Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac, installiert es,
+**Stand:** Die CI baut das Paket auf einem Apple-Silicon-Mac (macOS 26), installiert es,
 druckt über die macOS-Warteschlange in A4 und Letter und in allen drei
 Qualitäten gegen einen Ersatzdrucker und deinstalliert es wieder. An einem
 echten HL-2030 ist diese Fassung noch nicht geprüft, siehe
